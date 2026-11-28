@@ -49,7 +49,7 @@ require github.com/archeopternix/pcd_decode_go v1.0.0
 
 Module path and dependency version are proposed release values. Do not claim the library tag exists until published. During local development use a local `go.work` or temporary replace directive; do not commit machine-specific paths or publish a module that requires them. Pin an actual released library version before release. The two repositories must not contain duplicated decoder code or a reverse dependency.
 
-Proposed CLI license GPL-2.0-only, aligned with the decoder. Distribution of the combined executable must satisfy applicable GPL obligations including corresponding source and notices. Separate repositories do not eliminate those obligations. Retain required notices; avoid copying the original JPEG-specific HP profile unless needed and its independent terms are met. Standard sRGB chunk requires no bundled ICC file. No other third-party dependencies are needed.
+The Go CLI is licensed under GPL-2.0-only, aligned with the decoder. Distribution of the combined executable requires corresponding source and license notices for both repositories. The C++ reference retains its upstream grants, including the separate terms for the HP sRGB profile and the IJG sample code. The Go CLI uses the standard PNG sRGB chunk.
 
 ## 3. Responsibilities and integration contract
 

@@ -1,0 +1,29 @@
+pcdgopng
+
+The original Go CLI is distributed under the GNU General Public License,
+version 2 only. See LICENSE.
+
+C++ reference
+
+docs/main.cpp is from pcdtojpeg v1.0.17.
+Copyright (C) 2009-2022 Sandy McGuffog and Contributors.
+It retains its upstream GPL version 2 or later grant and notices.
+Upstream project https://sourceforge.net/projects/pcdtojpeg/
+
+The reference JPEG writer is based in part on the work of the Independent
+JPEG Group. Copyright (C) 1991-1998 Thomas G. Lane. See docs/IJG-README.txt
+for the original IJG 6b terms and notices.
+Upstream archive https://www.ijg.org/files/jpegsrc.v6b.tar.gz
+
+The reference uses the compression routine from the IJG sample. It takes
+the image buffer and dimensions as arguments and embeds an sRGB ICC profile.
+The profile is copyright Hewlett-Packard Company and its terms are reproduced
+in docs/main.cpp.
+The Go executable uses Go's PNG encoder and embeds a PNG sRGB marker.
+
+Photo CD decoder
+
+github.com/archeopternix/pcd_decode_go is pinned in go.mod. Its original code
+is GPL-2.0-only and its inherited pcdDecode material retains its GPL-2.0-or-later
+grant. See the dependency's LICENSE and NOTICE at the revision used to build
+the executable.
