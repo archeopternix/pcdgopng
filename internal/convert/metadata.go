@@ -1,15 +1,24 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
-package main
+package convert
 
 import (
 	"encoding/json"
 	"io"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/archeopternix/pcd_decode_go"
 )
+
+// FormatTime formats metadata timestamps in UTC and omits unset timestamps.
+func FormatTime(value time.Time) string {
+	if value.IsZero() {
+		return ""
+	}
+	return value.UTC().Format(time.RFC3339)
+}
 
 type metadataDocument struct {
 	SchemaVersion int            `json:"schema_version"`
@@ -93,8 +102,8 @@ func writeJSONMetadata(dst io.Writer, sourceFile, outputFile string, metadata pc
 		SpecificationVersion: metadata.SpecificationVersion,
 		AuthoringVersion:     metadata.AuthoringVersion,
 		OriginalOrientation:  metadata.Orientation,
-		ScanTime:             formatTime(metadata.ScanTime),
-		ModificationTime:     formatTime(metadata.ModificationTime),
+		ScanTime:             FormatTime(metadata.ScanTime),
+		ModificationTime:     FormatTime(metadata.ModificationTime),
 		Medium:               metadata.Medium,
 		ProductIdentity:      metadata.ProductIdentity,
 		Film:                 metadata.Film,

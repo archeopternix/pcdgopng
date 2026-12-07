@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
-package main
+package convert
 
 import (
 	"context"
@@ -162,7 +162,7 @@ func pngTextEntries(source string, metadata pcd.Metadata, resolution pcd.Resolut
 		{"PCD.Resolution", resolution.String()},
 		{"PCD.BitDepth", fmt.Sprint(depth)},
 	}
-	if scanTime := formatTime(metadata.ScanTime); scanTime != "" {
+	if scanTime := FormatTime(metadata.ScanTime); scanTime != "" {
 		entries = append(entries, [2]string{"PCD.ScanTime", scanTime})
 	}
 	if metadata.Film != "" {

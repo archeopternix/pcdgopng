@@ -1,7 +1,7 @@
 pcdgopng
 
-The original Go CLI is distributed under the GNU General Public License,
-version 2 only. See LICENSE.
+The original Go CLI and desktop app are distributed under the GNU General
+Public License, version 2 only. See LICENSE.
 
 C++ reference
 
@@ -27,3 +27,15 @@ github.com/archeopternix/pcd_decode_go is pinned in go.mod. Its original code
 is GPL-2.0-only and its inherited pcdDecode material retains its GPL-2.0-or-later
 grant. See the dependency's LICENSE and NOTICE at the revision used to build
 the executable.
+
+Desktop dependencies
+
+GoYUI (github.com/archeopternix/goyui) is MIT-licensed.
+Copyright (c) 2026 archeopternix.
+
+The GoGPU modules (github.com/gogpu), go-ffi and WebGPU bindings
+(github.com/go-webgpu), and signals (github.com/coregx/signals) are
+MIT-licensed. The linked golang.org/x modules use BSD-style licenses.
+See the LICENSE files at the versions pinned in go.mod and go.sum for the
+full terms and copyright notices. The Windows build uses the GoGPU
+close-veto patch distributed with the pinned GoYUI source.

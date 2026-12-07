@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
-package main
+package convert
 
 import (
 	"context"
@@ -14,36 +14,38 @@ import (
 	"unicode"
 )
 
-type discovery struct {
-	root          string
-	defaultOutput string
-	files         []string
+// Discovery holds source files and the roots used to plan their output paths.
+type Discovery struct {
+	Root          string
+	DefaultOutput string
+	Files         []string
 }
 
-func discover(ctx context.Context, input, output string) (discovery, []error, error) {
+// Discover finds images, returning recoverable walk errors separately.
+func Discover(ctx context.Context, input, output string) (Discovery, []error, error) {
 	absolute, err := filepath.Abs(input)
 	if err != nil {
-		return discovery{}, nil, fmt.Errorf("resolve input path: %w", err)
+		return Discovery{}, nil, fmt.Errorf("resolve input path: %w", err)
 	}
 	absolute = filepath.Clean(absolute)
 	info, err := os.Lstat(absolute)
 	if err != nil {
-		return discovery{}, nil, fmt.Errorf("stat input %q: %w", input, err)
+		return Discovery{}, nil, fmt.Errorf("stat input %q: %w", input, err)
 	}
 	if info.Mode()&os.ModeSymlink != 0 {
-		return discovery{}, nil, errors.New("symbolic-link input is not supported")
+		return Discovery{}, nil, errors.New("symbolic-link input is not supported")
 	}
 	if info.Mode().IsRegular() {
 		if !isPCD(absolute) {
-			return discovery{}, nil, fmt.Errorf("input is not a .pcd file: %s", absolute)
+			return Discovery{}, nil, fmt.Errorf("input is not a .pcd file: %s", absolute)
 		}
 		if isOverview(absolute) {
-			return discovery{}, nil, errors.New("OVERVIEW.PCD is not an individual image")
+			return Discovery{}, nil, errors.New("OVERVIEW.PCD is not an individual image")
 		}
-		return discovery{root: filepath.Dir(absolute), defaultOutput: filepath.Dir(absolute), files: []string{absolute}}, nil, nil
+		return Discovery{Root: filepath.Dir(absolute), DefaultOutput: filepath.Dir(absolute), Files: []string{absolute}}, nil, nil
 	}
 	if !info.IsDir() {
-		return discovery{}, nil, fmt.Errorf("unsupported input type: %s", absolute)
+		return Discovery{}, nil, fmt.Errorf("unsupported input type: %s", absolute)
 	}
 
 	if !isProperDescendant(absolute, output) {
@@ -51,7 +53,7 @@ func discover(ctx context.Context, input, output string) (discovery, []error, er
 	}
 	searchRoot, err := conventionalImageDirectory(absolute, output)
 	if err != nil {
-		return discovery{}, nil, err
+		return Discovery{}, nil, err
 	}
 	if searchRoot == "" {
 		searchRoot = absolute
@@ -79,7 +81,7 @@ func discover(ctx context.Context, input, output string) (discovery, []error, er
 		return nil
 	})
 	if err != nil {
-		return discovery{}, walkErrors, fmt.Errorf("walk %s: %w", searchRoot, err)
+		return Discovery{}, walkErrors, fmt.Errorf("walk %s: %w", searchRoot, err)
 	}
 	sort.Slice(files, func(i, j int) bool {
 		left, right := filepath.ToSlash(files[i]), filepath.ToSlash(files[j])
@@ -89,7 +91,7 @@ func discover(ctx context.Context, input, output string) (discovery, []error, er
 		}
 		return foldedLeft < foldedRight
 	})
-	return discovery{root: searchRoot, defaultOutput: absolute, files: files}, walkErrors, nil
+	return Discovery{Root: searchRoot, DefaultOutput: absolute, Files: files}, walkErrors, nil
 }
 
 func conventionalImageDirectory(root, excluded string) (string, error) {
@@ -166,16 +168,17 @@ func isProperDescendant(parent, child string) bool {
 		!filepath.IsAbs(relative) && !strings.HasPrefix(relative, ".."+string(filepath.Separator))
 }
 
-func planJobs(ctx context.Context, found discovery, outputRoot string, withMetadata, overwrite bool) ([]job, error) {
-	jobs := make([]job, len(found.files))
+// Plan checks output paths and existing files without writing to the destination.
+func Plan(ctx context.Context, found Discovery, outputRoot string, withMetadata, overwrite bool) ([]PlanItem, error) {
+	jobs := make([]PlanItem, len(found.Files))
 	pathOwners := make(map[string][]int)
-	for i, source := range found.files {
+	for i, source := range found.Files {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		relative, err := filepath.Rel(found.root, source)
+		relative, err := filepath.Rel(found.Root, source)
 		if err != nil {
-			jobs[i] = job{source: source, preflightErr: fmt.Errorf("map source path: %w", err)}
+			jobs[i] = PlanItem{Source: source, PreflightErr: fmt.Errorf("map source path: %w", err)}
 			continue
 		}
 		destination := filepath.Join(outputRoot, strings.TrimSuffix(relative, filepath.Ext(relative))+".png")
@@ -183,9 +186,9 @@ func planJobs(ctx context.Context, found discovery, outputRoot string, withMetad
 		if withMetadata {
 			sidecar = strings.TrimSuffix(destination, filepath.Ext(destination)) + ".json"
 		}
-		item := job{source: source, destination: destination, sidecar: sidecar}
+		item := PlanItem{Source: source, Destination: destination, Sidecar: sidecar}
 		if !pathWithin(outputRoot, destination) || (sidecar != "" && !pathWithin(outputRoot, sidecar)) {
-			jobs[i] = job{source: source, preflightErr: errors.New("planned output escapes destination directory")}
+			jobs[i] = PlanItem{Source: source, PreflightErr: errors.New("planned output escapes destination directory")}
 			continue
 		}
 		for _, path := range item.outputs() {
@@ -205,13 +208,13 @@ func planJobs(ctx context.Context, found discovery, outputRoot string, withMetad
 				continue
 			}
 			if len(pathOwners[foldName(path)]) > 1 {
-				jobs[i].preflightErr = fmt.Errorf("case-insensitive output path collision: %s", path)
+				jobs[i].PreflightErr = fmt.Errorf("case-insensitive output path collision: %s", path)
 			}
 			for parent := filepath.Dir(path); parent != outputRoot; parent = filepath.Dir(parent) {
 				for _, owner := range pathOwners[foldName(parent)] {
 					err := fmt.Errorf("planned output is also a destination directory: %s", parent)
-					jobs[owner].preflightErr = err
-					jobs[i].preflightErr = err
+					jobs[owner].PreflightErr = err
+					jobs[i].PreflightErr = err
 				}
 			}
 		}
@@ -221,7 +224,7 @@ func planJobs(ctx context.Context, found discovery, outputRoot string, withMetad
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		if jobs[i].preflightErr != nil {
+		if jobs[i].PreflightErr != nil {
 			continue
 		}
 		for _, path := range jobs[i].outputs() {
@@ -236,11 +239,11 @@ func planJobs(ctx context.Context, found discovery, outputRoot string, withMetad
 			}
 			exists, err := directory.contains(path)
 			if err != nil {
-				jobs[i].preflightErr = fmt.Errorf("check destination %s: %w", path, err)
+				jobs[i].PreflightErr = fmt.Errorf("check destination %s: %w", path, err)
 				break
 			}
-			if exists && !overwrite && jobs[i].skipPath == "" {
-				jobs[i].skipPath = path
+			if exists && !overwrite && jobs[i].SkipPath == "" {
+				jobs[i].SkipPath = path
 			}
 		}
 	}

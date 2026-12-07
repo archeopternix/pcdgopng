@@ -13,28 +13,17 @@ import (
 	"path/filepath"
 	"runtime/debug"
 	"strings"
-	"sync"
 	"syscall"
-	"time"
 
 	"github.com/archeopternix/pcd_decode_go"
+	"github.com/archeopternix/pcdgopng/internal/convert"
 )
 
 var version = "dev"
 
 type config struct {
-	output      string
-	resolution  pcd.Resolution
-	depth       pcd.BitDepth
-	workers     int
-	metadata    bool
-	info        bool
-	strict      bool
-	overwrite   bool
-	dryRun      bool
-	verbose     bool
-	compression string
-	showVersion bool
+	convert.Options
+	info, dryRun, verbose, showVersion bool
 }
 
 func main() {
@@ -74,18 +63,14 @@ func run(args []string, stdout, stderr io.Writer) int {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	outputRoot := ""
-	if !cfg.info && cfg.output != "" {
-		outputRoot, err = filepath.Abs(cfg.output)
+	if !cfg.info && cfg.Destination != "" {
+		outputRoot, err = convert.ResolveDestination(cfg.Destination)
 		if err != nil {
-			fmt.Fprintf(stderr, "pcdgopng: resolve output directory: %v\n", err)
-			return 1
-		}
-		if _, err := checkOutputDirectory(outputRoot); err != nil {
-			fmt.Fprintf(stderr, "pcdgopng: output: %v\n", err)
+			fmt.Fprintf(stderr, "pcdgopng: %v\n", err)
 			return 1
 		}
 	}
-	discovered, discoveryErrors, err := discover(ctx, input, outputRoot)
+	discovered, discoveryErrors, err := convert.Discover(ctx, input, outputRoot)
 	if ctx.Err() != nil {
 		fmt.Fprintln(stderr, "pcdgopng: interrupted during discovery")
 		return 130
@@ -97,13 +82,13 @@ func run(args []string, stdout, stderr io.Writer) int {
 	for _, err := range discoveryErrors {
 		fmt.Fprintf(stderr, "pcdgopng: discovery: %v\n", err)
 	}
-	if len(discovered.files) == 0 {
+	if len(discovered.Files) == 0 {
 		fmt.Fprintln(stderr, "pcdgopng: no PCD images found")
 		return 1
 	}
 
 	if cfg.info {
-		failures := printInfo(ctx, discovered.files, stdout, stderr)
+		failures := printInfo(ctx, discovered.Files, stdout, stderr)
 		if ctx.Err() != nil {
 			fmt.Fprintln(stderr, "pcdgopng: interrupted while reading metadata")
 			return 130
@@ -115,9 +100,9 @@ func run(args []string, stdout, stderr io.Writer) int {
 	}
 
 	if outputRoot == "" {
-		outputRoot = discovered.defaultOutput
+		outputRoot = discovered.DefaultOutput
 	}
-	jobs, err := planJobs(ctx, discovered, outputRoot, cfg.metadata, cfg.overwrite)
+	jobs, err := convert.Plan(ctx, discovered, outputRoot, cfg.Metadata, cfg.Overwrite)
 	if err != nil {
 		fmt.Fprintln(stderr, "pcdgopng: interrupted during output planning")
 		return 130
@@ -135,26 +120,37 @@ func run(args []string, stdout, stderr io.Writer) int {
 	}
 
 	if cfg.verbose {
-		fmt.Fprintf(stderr, "Found %d image(s) in %s\nOutput directory: %s\n", len(jobs), discovered.root, outputRoot)
+		fmt.Fprintf(stderr, "Found %d image(s) in %s\nOutput directory: %s\n", len(jobs), discovered.Root, outputRoot)
 	}
-	return processJobs(ctx, jobs, cfg, stdout, stderr, len(discoveryErrors) != 0)
+	summary := convert.Process(ctx, jobs, cfg.Options, func(result convert.ItemResult, _ convert.Summary) {
+		printOutcome(result, cfg.verbose, stdout, stderr)
+	})
+	fmt.Fprintf(stdout, "Converted: %d (degraded: %d)\nSkipped: %d\nFailed: %d\nCancelled/not started: %d\n",
+		summary.Converted, summary.Degraded, summary.Skipped, summary.Failed, summary.Cancelled+summary.NotStarted)
+	if ctx.Err() != nil {
+		return 130
+	}
+	if summary.Failed != 0 || len(discoveryErrors) != 0 || summary.CleanupFailed != 0 {
+		return 1
+	}
+	return 0
 }
 
 func parseFlags(args []string, stderr io.Writer) (config, string, error) {
 	var cfg config
 	fs := flag.NewFlagSet("pcdgopng", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
-	fs.StringVar(&cfg.output, "o", "", "destination directory")
+	fs.StringVar(&cfg.Destination, "o", "", "destination directory")
 	resolution := fs.String("resolution", "auto", "auto, base/16, base/4, base, 4base, 16base, or 64base")
 	depth := fs.Int("depth", 16, "PNG bit depth: 8 or 16")
-	fs.IntVar(&cfg.workers, "workers", 2, "parallel workers (1-32)")
-	fs.BoolVar(&cfg.metadata, "metadata", false, "write a JSON metadata sidecar")
+	fs.IntVar(&cfg.Workers, "workers", 2, "parallel workers (1-32)")
+	fs.BoolVar(&cfg.Metadata, "metadata", false, "write a JSON metadata sidecar")
 	fs.BoolVar(&cfg.info, "info", false, "show header metadata without decoding pixels")
-	fs.BoolVar(&cfg.strict, "strict", false, "fail instead of using incomplete/fallback data")
-	fs.BoolVar(&cfg.overwrite, "overwrite", false, "replace existing destination files")
+	fs.BoolVar(&cfg.Strict, "strict", false, "fail instead of using incomplete/fallback data")
+	fs.BoolVar(&cfg.Overwrite, "overwrite", false, "replace existing destination files")
 	fs.BoolVar(&cfg.dryRun, "dry-run", false, "show planned paths without decoding or writing")
 	fs.BoolVar(&cfg.verbose, "verbose", false, "show full paths and batch details")
-	fs.StringVar(&cfg.compression, "compression", "default", "PNG compression: default, fast, best, or none")
+	fs.StringVar(&cfg.Compression, "compression", "default", "PNG compression: default, fast, best, or none")
 	fs.BoolVar(&cfg.showVersion, "version", false, "print version and exit")
 	fs.Usage = func() {
 		fs.SetOutput(stderr)
@@ -172,21 +168,21 @@ func parseFlags(args []string, stderr io.Writer) (config, string, error) {
 		"64base": pcd.SixtyFourBase,
 	}
 	var ok bool
-	cfg.resolution, ok = resolutions[strings.ToLower(*resolution)]
+	cfg.Resolution, ok = resolutions[strings.ToLower(*resolution)]
 	if !ok {
 		return cfg, "", fmt.Errorf("invalid resolution %q", *resolution)
 	}
 	if *depth != 8 && *depth != 16 {
 		return cfg, "", fmt.Errorf("invalid depth %d: use 8 or 16", *depth)
 	}
-	cfg.depth = pcd.BitDepth(*depth)
-	if cfg.workers < 1 || cfg.workers > 32 {
+	cfg.Depth = pcd.BitDepth(*depth)
+	if cfg.Workers < 1 || cfg.Workers > 32 {
 		return cfg, "", errors.New("workers must be between 1 and 32")
 	}
-	switch cfg.compression {
+	switch cfg.Compression {
 	case "default", "fast", "best", "none":
 	default:
-		return cfg, "", fmt.Errorf("invalid compression %q", cfg.compression)
+		return cfg, "", fmt.Errorf("invalid compression %q", cfg.Compression)
 	}
 	if cfg.showVersion {
 		if fs.NArg() != 0 || cfg.info || cfg.dryRun {
@@ -232,8 +228,8 @@ func printInfo(ctx context.Context, files []string, stdout, stderr io.Writer) bo
 func printMetadata(w io.Writer, m pcd.Metadata) {
 	fmt.Fprintf(w, "  Advertised internal resolution: %s (%dx%d)\n", m.MaxResolution, m.Width, m.Height)
 	fmt.Fprintf(w, "  Original orientation: %d\n", m.Orientation)
-	writeMetadataLine(w, "Scan time", formatTime(m.ScanTime))
-	writeMetadataLine(w, "Modification time", formatTime(m.ModificationTime))
+	writeMetadataLine(w, "Scan time", convert.FormatTime(m.ScanTime))
+	writeMetadataLine(w, "Modification time", convert.FormatTime(m.ModificationTime))
 	writeMetadataLine(w, "Medium", m.Medium)
 	writeMetadataLine(w, "Product identity", m.ProductIdentity)
 	writeMetadataLine(w, "Film", m.Film)
@@ -270,81 +266,63 @@ func writeMetadataLine(w io.Writer, name, value string) {
 	}
 }
 
-func formatTime(value time.Time) string {
-	if value.IsZero() {
-		return ""
+func formatOutcome(item convert.ItemResult, verbose bool) string {
+	source, destination := filepath.Base(item.Item.Source), filepath.Base(item.Item.Destination)
+	if verbose {
+		source, destination = item.Item.Source, item.Item.Destination
 	}
-	return value.UTC().Format(time.RFC3339)
+	switch item.Status {
+	case convert.Converted, convert.Degraded:
+		marker := "OK"
+		if item.Status == convert.Degraded {
+			marker = "WARN"
+		}
+		return fmt.Sprintf("%s %s -> %s %dx%d %s, %d-bit", marker, source, destination,
+			item.Width, item.Height, item.Resolution, item.Depth)
+	case convert.Skipped:
+		return fmt.Sprintf("SKIP %s -> %s: %v", source, destination, item.Err)
+	case convert.Cancelled:
+		return fmt.Sprintf("CANCELLED %s: %v", source, item.Err)
+	default:
+		return fmt.Sprintf("FAIL %s: %v", source, item.Err)
+	}
 }
 
-func processJobs(ctx context.Context, jobs []job, cfg config, stdout, stderr io.Writer, discoveryFailed bool) int {
-	work := make(chan job)
-	workers := min(cfg.workers, len(jobs))
-	results := make(chan outcome, workers)
-	var wg sync.WaitGroup
-	for i := 0; i < workers; i++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			for item := range work {
-				results <- convertJob(ctx, item, cfg)
-			}
-		}()
-	}
-	go func() {
-		defer close(work)
-		for _, item := range jobs {
-			if ctx.Err() != nil {
-				return
-			}
-			select {
-			case work <- item:
-			case <-ctx.Done():
-				return
-			}
+func printPlan(ctx context.Context, jobs []convert.PlanItem, cfg config, stdout, stderr io.Writer) bool {
+	failures := false
+	for _, item := range jobs {
+		if ctx.Err() != nil {
+			break
 		}
-	}()
-	go func() {
-		wg.Wait()
-		close(results)
-	}()
+		switch {
+		case item.PreflightErr != nil:
+			fmt.Fprintf(stderr, "FAIL %s: %v\n", item.Source, item.PreflightErr)
+			failures = true
+		case item.SkipPath != "":
+			fmt.Fprintf(stdout, "SKIP %s -> %s: destination exists: %s\n", item.Source, item.Destination, item.SkipPath)
+		default:
+			fmt.Fprintf(stdout, "%s -> %s (PNG %d-bit, %s, %s)",
+				item.Source, item.Destination, cfg.Depth, cfg.Resolution, cfg.Compression)
+			if item.Sidecar != "" {
+				fmt.Fprintf(stdout, "; sidecar %s", item.Sidecar)
+			}
+			fmt.Fprintln(stdout)
+		}
+	}
+	return failures
+}
 
-	converted, degraded, skipped, failed := 0, 0, 0, 0
-	cleanupFailed := false
-	for result := range results {
-		switch result.status {
-		case statusConverted:
-			converted++
-		case statusDegraded:
-			converted++
-			degraded++
-		case statusSkipped:
-			skipped++
-		case statusFailed:
-			failed++
-		}
-		line := formatOutcome(result, cfg.verbose)
-		if result.status == statusFailed || result.status == statusCancelled {
-			fmt.Fprintln(stderr, line)
-		} else {
-			fmt.Fprintln(stdout, line)
-		}
-		for _, warning := range result.warnings {
-			fmt.Fprintf(stderr, "pcdgopng: warning %s: %s\n", result.job.source, warning)
-		}
-		if result.cleanupErr != nil {
-			cleanupFailed = true
-			fmt.Fprintf(stderr, "pcdgopng: cleanup %s: %v\n", result.job.source, result.cleanupErr)
-		}
+func printOutcome(result convert.ItemResult, verbose bool, stdout, stderr io.Writer) {
+	line := formatOutcome(result, verbose)
+	if result.Status == convert.Failed || result.Status == convert.Cancelled {
+		fmt.Fprintln(stderr, line)
+	} else {
+		fmt.Fprintln(stdout, line)
 	}
-	cancelled := len(jobs) - converted - skipped - failed
-	fmt.Fprintf(stdout, "Converted: %d (degraded: %d)\nSkipped: %d\nFailed: %d\nCancelled/not started: %d\n",
-		converted, degraded, skipped, failed, cancelled)
-	if ctx.Err() != nil {
-		return 130
+	for _, warning := range result.Warnings {
+		fmt.Fprintf(stderr, "pcdgopng: warning %s: %s\n", result.Item.Source, warning)
 	}
-	if failed != 0 || discoveryFailed || cleanupFailed {
-		return 1
+	if result.CleanupErr != nil {
+		fmt.Fprintf(stderr, "pcdgopng: cleanup %s: %v\n", result.Item.Source, result.CleanupErr)
 	}
-	return 0
 }

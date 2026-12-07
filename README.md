@@ -7,6 +7,9 @@ decoder handles PCD interpretation, color conversion, orientation, native
 resolution selection, and associated IPE files; this program handles discovery
 and output.
 
+The command-line executable is `pcdgopng`. The desktop executable is
+`pcdgui`. Both use the same conversion code.
+
 ## Usage
 
 ```text
@@ -54,16 +57,42 @@ on mounted optical media.
 
 ## Build
 
-Requires Go 1.27 or newer. The decoder revision is pinned in `go.mod`.
-Set `CGO_ENABLED=0` for a pure-Go build.
+Go 1.27.3 or newer is required. The decoder and GoYUI revisions are pinned in
+`go.mod`. To build the CLI alone:
 
 ```powershell
 $env:CGO_ENABLED = "0"
-go build -o pcdgopng.exe .
+go build -o pcdgopng.exe ./cmd/cli
 ```
+
+To build both executables for the current host, run the PowerShell build script.
+On Windows it requires Git and produces `dist/pcdgopng.exe` and
+`dist/pcdgui.exe`. The script applies GoYUI's close-veto patch to a temporary
+copy of the pinned Windows graphics backend.
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File ./scripts/build.ps1
+```
+
+In PowerShell 7 on Linux or macOS, run `./scripts/build.ps1`. The output names
+omit `.exe`.
+
+## Desktop usage
+
+Open `pcdgui`, enter or choose a source file or folder, and enter or choose a
+destination. Windows supports dropping a single `.PCD` file on the window.
+Native pickers are available on Windows and macOS. Editable paths also support
+mounted Photo CDs and destinations that do not exist yet.
+
+Use **Dry run** to review output paths, existing-file skips, and conflicts.
+**Convert to PNG** runs the conversion with the selected settings. Use
+**Cancel** to stop scheduling new images and wait for cleanup. **Open log**
+shows the active run's paged log. Logs are saved under `pcdgui/logs` in the
+operating system's per-user configuration directory.
 
 For large 64Base images, memory use can be substantial. `-workers 1` reduces
 peak memory and may suit optical drives better than the default of two workers.
+In the desktop app, set **Workers** to 1 for the same effect.
 Keep the original PCD/IPE files as the archival source; conversion cannot
 recover absent image detail.
 
@@ -77,10 +106,16 @@ can leave an incomplete copy or a temporary file named `.pcdgopng-*`.
 
 ## Validation
 
-Built with Go 1.27 and `CGO_ENABLED=0` for Windows, Linux, and macOS on
-amd64 and arm64. `go vet ./...` and `go mod verify` passed.
+Both commands built with Go 1.27.3 and `CGO_ENABLED=0` for Windows amd64.
+Linux amd64 and macOS arm64 cross-builds passed. `go vet ./...` and
+`go mod verify` passed.
 
-Manual Windows checks on genuine Photo CD files verified every RGB sample
+On Windows, the desktop app and CLI produced identical PNG and JSON files
+from the same genuine PCD at 16Base and 16-bit. The GUI dry run left its
+destination untouched. Closing during a batch showed the cancellation
+confirmation, waited for cleanup, and allowed the subsequent idle close.
+
+Earlier CLI checks on genuine Photo CD files verified every RGB sample
 against the decoder at 8-bit Base/16, 16-bit 16Base, and 16-bit 64Base with
 IPE. The 64Base output measured 4096 × 6144. PNG chunk checksums, sRGB and
 iTXt tags, JSON metadata, and source checksums were verified. Manual checks
@@ -90,10 +125,11 @@ Optical drive behavior still needs a check with physical media.
 
 ## License
 
-The original Go CLI and the combined executable are licensed under the
-GNU General Public License, version 2 only ([LICENSE](LICENSE)). The
-[third-party notices](NOTICE) cover the C++ reference and the decoder.
+The Go CLI and desktop app are licensed under the GNU General Public License,
+version 2 only ([LICENSE](LICENSE)). The [third-party notices](NOTICE) cover
+the C++ reference, decoder, and desktop dependencies.
 
-When distributing the executable, include the complete corresponding source
-for the CLI and the pinned decoder revision, the files needed to build it,
-and the applicable copyright and license notices.
+When distributing either executable, include its complete corresponding source,
+build files, and applicable copyright and license notices. For the desktop
+app, include the pinned GoYUI and graphics dependencies and the Windows patch
+when applicable.
