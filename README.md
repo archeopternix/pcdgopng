@@ -81,19 +81,22 @@ omit `.exe`.
 
 Drop one `.PCD` file, folder, or mounted Photo CD onto the file list. For a
 folder or disc, the app adds each convertible image it discovers. You can also
-enter a source path or use **Add file** to open the native file picker on
-Windows and macOS.
+use **Add file** beside **Config** to open the file picker. On Linux, the
+picker uses a desktop portal, Zenity, or KDialog.
 
-The destination defaults to the first queued file’s directory. To change it,
-edit **Destination directory**, drop a folder onto that field, or use
-**Choose Destination** on Windows or macOS. For a read-only Photo CD, select
-a writable directory before converting.
+The destination defaults to the first queued file’s directory and follows
+the first remaining file after a removal. To set a fixed destination, edit
+**Destination directory**, drop a folder onto the field, or use
+**Choose Destination**. For a read-only Photo CD, select a writable directory
+before converting.
 
 Open **Config** to set resolution, bit depth, workers, compression, and other
-conversion options. **Convert** processes the queue. Rows show `-`, `running`,
-`ok`, or `failed`. Select a row to see its details, including why an existing
-output was skipped. **Exit** asks for confirmation during active work and
-closes the window after cancellation and cleanup.
+conversion options. **Convert** processes the entire queue when no row is
+selected. With a selection, it asks whether to convert that file or the entire
+queue. Rows show `-`, `running`, `ok`, or `failed`. The bottom status bar
+shows the selected file’s full path and details. **Delete** removes the
+selected entry from the queue only. **Exit** asks for confirmation during
+active work and closes the window after cancellation and cleanup.
 
 For large 64Base images, memory use can be substantial. `-workers 1` reduces
 peak memory and may suit optical drives better than the default of two workers.

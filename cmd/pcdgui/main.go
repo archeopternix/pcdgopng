@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 
@@ -19,6 +20,7 @@ import (
 	"github.com/gogpu/gogpu"
 	"github.com/gogpu/ui/core/dialog"
 	"github.com/gogpu/ui/core/popover"
+	"github.com/gogpu/ui/core/scrollview"
 	"github.com/gogpu/ui/primitives"
 	"github.com/gogpu/ui/widget"
 )
@@ -38,13 +40,24 @@ func run() error {
 		work.Wait()
 	}()
 
-	source, destination := yui.NewValue(""), yui.NewValue("")
-	status, detail := yui.NewValue(""), yui.NewValue("")
+	destination := yui.NewValue("")
+	status, selectionStatus := yui.NewValue(""), yui.NewValue("")
+	selectionScroll := yui.NewValue(float32(0))
 	progress, ready := yui.NewValue(0.0), yui.NewValue(true)
 	count, selected := yui.NewValue(0), yui.NewValue(-1)
 	var rows []queueRow
-	var discoveries []convert.Discovery
 	rowByPath := make(map[string]int)
+	var destinationChosen bool
+	updateDestination := func() {
+		if destinationChosen {
+			return
+		}
+		path := ""
+		if len(rows) > 0 {
+			path = filepath.Dir(rows[0].source)
+		}
+		destination.Set(path)
+	}
 
 	var cancelWork context.CancelFunc
 	var exiting, confirming bool
@@ -79,29 +92,25 @@ func run() error {
 					status.Set(err.Error())
 					return
 				}
-				files := found.Files[:0]
+				added := 0
 				for _, file := range found.Files {
 					key := pathKey(file)
 					if _, exists := rowByPath[key]; exists {
 						continue
 					}
 					rowByPath[key] = len(rows)
-					rows = append(rows, queueRow{source: file, status: "-"})
-					files = append(files, file)
+					rows = append(rows, queueRow{source: file, root: found.Root, status: "-"})
+					added++
 				}
-				if len(files) > 0 {
-					found.Files = files
-					discoveries = append(discoveries, found)
+				if added > 0 {
 					count.Set(len(rows))
 					progress.Set(0)
-					if strings.TrimSpace(destination.Get()) == "" {
-						destination.Set(filepath.Dir(rows[0].source))
-					}
+					updateDestination()
 				}
-				message := fmt.Sprintf("Added %d images", len(files))
+				message := fmt.Sprintf("Added %d images", added)
 				if len(found.Files) == 0 {
 					message = "No convertible PCD images found"
-				} else if len(files) == 0 {
+				} else if added == 0 {
 					message = "These images are already queued"
 				}
 				if len(walkErrors) > 0 {
@@ -120,6 +129,7 @@ func run() error {
 		case !info.IsDir():
 			status.Set("Choose a destination directory.")
 		default:
+			destinationChosen = true
 			destination.Set(path)
 		}
 	}
@@ -160,17 +170,19 @@ func run() error {
 		scale: window.host.ScaleFactor, enabled: func() bool { return ready.Get() && !window.ui.Window().HasOverlays() },
 		add: addPath, setOutput: setOutput,
 	}
-	showDetail := func(row int) {
-		if row < 0 || row >= len(rows) {
-			detail.Set("")
-			return
-		}
-		entry := rows[row]
-		message := entry.detail
-		if message == "" {
+	showSelection := func(row int) {
+		message := ""
+		if row >= 0 && row < len(rows) {
+			entry := rows[row]
 			message = entry.source
+			if entry.detail != "" {
+				message += " | " + strings.ReplaceAll(entry.detail, "\n", " | ")
+			}
 		}
-		detail.Set(message)
+		if message != selectionStatus.Get() {
+			selectionScroll.Set(0)
+			selectionStatus.Set(message)
+		}
 	}
 	table := yui.DataTable("Files to convert", []yui.TableColumn{
 		{ID: "status", Title: "Status", Width: 96},
@@ -183,7 +195,7 @@ func run() error {
 			return rows[row].status
 		}
 		return filepath.Base(rows[row].source)
-	}, showDetail, nil)
+	}, nil, nil)
 	queue := yui.WrapNative(table, func(w widget.Widget) widget.Widget {
 		drops.queue = w
 		return w
@@ -193,42 +205,70 @@ func run() error {
 			table.SetNeedsRedraw(true)
 		}
 	}
+	deleteSelected := func() {
+		index := selected.Get()
+		if !ready.Get() || index < 0 || index >= len(rows) {
+			return
+		}
+		removed := rows[index].source
+		selected.Set(-1)
+		delete(rowByPath, pathKey(removed))
+		rows = slices.Delete(rows, index, index+1)
+		for i := index; i < len(rows); i++ {
+			rowByPath[pathKey(rows[i].source)] = i
+		}
+		count.Set(len(rows))
+		updateDestination()
+		progress.Set(0)
+		status.Set("Removed " + filepath.Base(removed))
+	}
+	deleteButton := yui.NewRegion(yui.Button("Delete").EnabledWhen(ready).OnClick(deleteSelected))
+	deleteButton.SetVisible(false)
+	unsubscribeSelected := selected.SubscribeForever(func(row int) {
+		deleteButton.SetVisible(row >= 0 && row < len(rows))
+		showSelection(row)
+	})
+	defer unsubscribeSelected()
+
 	updateRow := func(path, state, message string) {
 		index := rowByPath[pathKey(path)]
 		rows[index].status, rows[index].detail = state, message
 		redrawTable()
 		if index == selected.Get() {
-			showDetail(index)
+			showSelection(index)
 		}
 	}
 
-	start := func() {
-		if !ready.Get() {
-			return
-		}
-		if len(rows) == 0 {
-			status.Set("Add at least one PCD image.")
+	start := func(first, end int) {
+		if !ready.Get() || first < 0 || end > len(rows) || first >= end {
 			return
 		}
 		output := strings.TrimSpace(destination.Get())
 		if output == "" {
-			output = filepath.Dir(rows[0].source)
-			destination.Set(output)
+			destinationChosen = false
+			updateDestination()
+			output = destination.Get()
 		}
 		opts := convert.Options{
 			Destination: output, Resolution: resolutions[resolution.Get()], Depth: [...]pcd.BitDepth{pcd.Depth16, pcd.Depth8}[depth.Get()],
 			Workers: workers.Get() + 1, Compression: compressions[compression.Get()],
 			Metadata: metadata.Get(), Strict: strict.Get(), Overwrite: overwrite.Get(),
 		}
-		for index := range rows {
-			rows[index].status, rows[index].detail = "-", ""
+		var input []convert.Discovery
+		for i := first; i < end; i++ {
+			row := &rows[i]
+			row.status, row.detail = "-", ""
+			if len(input) == 0 || input[len(input)-1].Root != row.root {
+				input = append(input, convert.Discovery{Root: row.root})
+			}
+			last := &input[len(input)-1]
+			last.Files = append(last.Files, row.source)
 		}
 		redrawTable()
-		showDetail(selected.Get())
+		showSelection(selected.Get())
 		progress.Set(0)
 		status.Set("Planning output paths…")
-		total := len(rows)
-		input := discoveries
+		total := end - first
 		workAsync(func(workCtx context.Context) func() {
 			summary, err := runConversion(workCtx, input, opts, func(item convert.PlanItem) {
 				window.post(ctx, func() { updateRow(item.Source, "running", "") })
@@ -254,7 +294,29 @@ func run() error {
 		})
 	}
 
-	nativePickers := runtime.GOOS == "windows" || runtime.GOOS == "darwin"
+	convertQueue := func() {
+		if !ready.Get() {
+			return
+		}
+		if len(rows) == 0 {
+			status.Set("Add at least one PCD image.")
+			return
+		}
+		index := selected.Get()
+		if index < 0 || index >= len(rows) {
+			start(0, len(rows))
+			return
+		}
+		dialog.New(dialog.Title("Which files should be converted?"),
+			dialog.Content(primitives.Text("Convert the selected file or all files in the queue.")),
+			dialog.MaxWidth(560),
+			dialog.Actions(
+				dialog.Action{Label: "Convert selected file", OnClick: func() { start(index, index+1) }},
+				dialog.Action{Label: "Convert all files", OnClick: func() { start(0, len(rows)) }},
+				dialog.Action{Label: "Cancel", Default: true},
+			)).Show(uiCtx)
+	}
+
 	pick := func(options gogpu.FileDialogOptions, apply func(string)) {
 		paths, err := window.host.ShowOpenFileDialog(options)
 		if err != nil {
@@ -263,34 +325,13 @@ func run() error {
 			apply(paths[0])
 		}
 	}
-	submit := func(path string) {
-		if path = strings.TrimSpace(path); path != "" && ready.Get() {
-			source.Set("")
-			addPath(path)
-		}
-	}
 	addFile := func() {
-		if path := strings.TrimSpace(source.Get()); path != "" {
-			submit(path)
-		} else if nativePickers {
-			pick(gogpu.FileDialogOptions{Title: "Add file",
-				Filters: []gogpu.FileTypeFilter{{Name: "Photo CD images", Extensions: []string{"*.pcd"}}}}, addPath)
-		} else {
-			status.Set("Enter the path to a PCD image or folder.")
-		}
+		pick(gogpu.FileDialogOptions{Title: "Add file",
+			Filters: []gogpu.FileTypeFilter{{Name: "Photo CD images", Extensions: []string{"*.pcd"}}}}, addPath)
 	}
 	disabled := func() bool { return !ready.Get() }
-	sourceControls := yui.Flex(8, false, yui.Center,
-		yui.FlexItem{Grow: 1, Content: yui.TextField("Source path").HideLabel().Bind(source).OnSubmit(submit).DisabledWhen(disabled)},
-		yui.FlexItem{Content: yui.Button("Add file").EnabledWhen(ready).OnClick(addFile)},
-	)
-	destinationField := yui.TextField("Destination directory").HideLabel().Bind(destination).DisabledWhen(disabled)
-	destinationControls := []yui.FlexItem{{Grow: 1, Content: destinationField}}
-	if nativePickers {
-		destinationControls = append(destinationControls, yui.FlexItem{Content: yui.Button("Choose Destination").EnabledWhen(ready).OnClick(func() {
-			pick(gogpu.FileDialogOptions{Title: "Choose Destination", Directory: true, InitialDirectory: destination.Get()}, setOutput)
-		})})
-	}
+	destinationField := yui.TextField("Destination directory").HideLabel().Bind(destination).DisabledWhen(disabled).
+		OnChange(func(path string) { destinationChosen = strings.TrimSpace(path) != "" })
 
 	closeGuard := func() bool {
 		if cancelWork == nil {
@@ -316,32 +357,42 @@ func run() error {
 	}
 
 	destinationRow := yui.Column().Gap(4).Children(yui.Text("Destination directory"),
-		yui.Flex(8, false, yui.Center, destinationControls...))
+		yui.Flex(8, false, yui.Center,
+			yui.FlexItem{Grow: 1, Content: destinationField},
+			yui.FlexItem{Content: yui.Button("Choose Destination").EnabledWhen(ready).OnClick(func() {
+				pick(gogpu.FileDialogOptions{Title: "Choose Destination", Directory: true, InitialDirectory: destination.Get()}, setOutput)
+			})},
+		))
+	selectionLine := yui.Box(yui.BoxStyle{Height: 27, Align: yui.Stretch}, yui.WrapNative(
+		yui.Column().Children(yui.TextFunc(selectionStatus.Get, yui.Observe(selectionStatus))), func(text widget.Widget) widget.Widget {
+			return scrollview.New(text, scrollview.DirectionOpt(scrollview.Horizontal), scrollview.ScrollXSignal(selectionScroll))
+		}))
 	content := yui.Column().Padding(16).Gap(10).Children(
-		yui.Column().Gap(4).Children(yui.Text("Source path"), sourceControls),
-		yui.WrapNative(destinationRow, func(w widget.Widget) widget.Widget {
-			drops.destination = w
-			return w
-		}),
 		yui.Row().Gap(8).Align(yui.Center).Children(
-			yui.Expanded(yui.Text("Drop a PCD file, folder, or mounted Photo CD onto the list.")),
+			yui.Expanded(yui.Text("Drop PCD files, folders, or a mounted Photo CD.")),
+			deleteButton,
+			yui.Button("Add file").EnabledWhen(ready).OnClick(addFile),
 			yui.WrapNative(yui.Button("Config").EnabledWhen(ready).OnClick(openConfig), func(w widget.Widget) widget.Widget {
 				configButton = w
 				return w
 			}),
 		),
 		yui.Expanded(queue),
-		yui.BoundLabel(detail),
 		yui.ProgressBar(progress),
-		yui.StatusBar(status),
+		yui.WrapNative(destinationRow, func(w widget.Widget) widget.Widget {
+			drops.destination = w
+			return w
+		}),
 		yui.Row().Gap(8).Children(
-			yui.Button("Convert").Primary().EnabledWhen(ready).OnClick(start),
+			yui.Button("Convert").Primary().EnabledWhen(ready).OnClick(convertQueue),
+			yui.Expanded(yui.Text("")),
 			yui.Button("Exit").OnClick(func() {
 				if closeGuard() {
 					window.host.Close()
 				}
 			}),
 		),
+		yui.Column().Gap(4).Children(yui.StatusBar(status), selectionLine),
 	)
 	return window.run(content, closeGuard, drops)
 }

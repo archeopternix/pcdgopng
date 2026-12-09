@@ -12,7 +12,8 @@ import (
 )
 
 type queueRow struct {
-	source, status, detail string
+	source, root   string
+	status, detail string
 }
 
 func runConversion(ctx context.Context, discoveries []convert.Discovery, opts convert.Options, started func(convert.PlanItem), report func(convert.ItemResult, convert.Summary), updateStatus func(string)) (string, error) {
