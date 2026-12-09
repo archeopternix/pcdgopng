@@ -170,34 +170,45 @@ func isProperDescendant(parent, child string) bool {
 
 // Plan checks output paths and existing files without writing to the destination.
 func Plan(ctx context.Context, found Discovery, outputRoot string, withMetadata, overwrite bool) ([]PlanItem, error) {
-	jobs := make([]PlanItem, len(found.Files))
+	return PlanBatch(ctx, []Discovery{found}, outputRoot, withMetadata, overwrite)
+}
+
+// PlanBatch checks outputs across discoveries while preserving each source root.
+func PlanBatch(ctx context.Context, discoveries []Discovery, outputRoot string, withMetadata, overwrite bool) ([]PlanItem, error) {
+	var count int
+	for _, found := range discoveries {
+		count += len(found.Files)
+	}
+	jobs := make([]PlanItem, 0, count)
 	pathOwners := make(map[string][]int)
-	for i, source := range found.Files {
-		if err := ctx.Err(); err != nil {
-			return nil, err
-		}
-		relative, err := filepath.Rel(found.Root, source)
-		if err != nil {
-			jobs[i] = PlanItem{Source: source, PreflightErr: fmt.Errorf("map source path: %w", err)}
-			continue
-		}
-		destination := filepath.Join(outputRoot, strings.TrimSuffix(relative, filepath.Ext(relative))+".png")
-		sidecar := ""
-		if withMetadata {
-			sidecar = strings.TrimSuffix(destination, filepath.Ext(destination)) + ".json"
-		}
-		item := PlanItem{Source: source, Destination: destination, Sidecar: sidecar}
-		if !pathWithin(outputRoot, destination) || (sidecar != "" && !pathWithin(outputRoot, sidecar)) {
-			jobs[i] = PlanItem{Source: source, PreflightErr: errors.New("planned output escapes destination directory")}
-			continue
-		}
-		for _, path := range item.outputs() {
-			if path != "" {
-				key := foldName(path)
-				pathOwners[key] = append(pathOwners[key], i)
+	for _, found := range discoveries {
+		for _, source := range found.Files {
+			if err := ctx.Err(); err != nil {
+				return nil, err
 			}
+			relative, err := filepath.Rel(found.Root, source)
+			item := PlanItem{Source: source}
+			if err != nil {
+				item.PreflightErr = fmt.Errorf("map source path: %w", err)
+				jobs = append(jobs, item)
+				continue
+			}
+			item.Destination = filepath.Join(outputRoot, strings.TrimSuffix(relative, filepath.Ext(relative))+".png")
+			if withMetadata {
+				item.Sidecar = strings.TrimSuffix(item.Destination, filepath.Ext(item.Destination)) + ".json"
+			}
+			if !pathWithin(outputRoot, item.Destination) || (item.Sidecar != "" && !pathWithin(outputRoot, item.Sidecar)) {
+				jobs = append(jobs, PlanItem{Source: source, PreflightErr: errors.New("planned output escapes destination directory")})
+				continue
+			}
+			for _, path := range item.outputs() {
+				if path != "" {
+					key := foldName(path)
+					pathOwners[key] = append(pathOwners[key], len(jobs))
+				}
+			}
+			jobs = append(jobs, item)
 		}
-		jobs[i] = item
 	}
 	for i, item := range jobs {
 		if err := ctx.Err(); err != nil {

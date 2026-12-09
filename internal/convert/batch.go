@@ -42,6 +42,11 @@ func ResolveDestination(path string) (string, error) {
 
 // Process converts planned items and reports completed results serially until all workers finish.
 func Process(ctx context.Context, jobs []PlanItem, opts Options, report func(ItemResult, Summary)) Summary {
+	return ProcessWithStart(ctx, jobs, opts, nil, report)
+}
+
+// ProcessWithStart also calls started from each worker before processing an item.
+func ProcessWithStart(ctx context.Context, jobs []PlanItem, opts Options, started func(PlanItem), report func(ItemResult, Summary)) Summary {
 	work := make(chan PlanItem)
 	workers := min(max(1, opts.Workers), len(jobs))
 	results := make(chan ItemResult, workers)
@@ -49,6 +54,9 @@ func Process(ctx context.Context, jobs []PlanItem, opts Options, report func(Ite
 	for range workers {
 		wg.Go(func() {
 			for item := range work {
+				if started != nil && ctx.Err() == nil {
+					started(item)
+				}
 				results <- convertJob(ctx, item, opts)
 			}
 		})

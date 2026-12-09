@@ -79,20 +79,21 @@ omit `.exe`.
 
 ## Desktop usage
 
-Open `pcdgui`, enter or choose a source file or folder, and enter or choose a
-destination. Windows supports dropping a single `.PCD` file on the window.
-Native pickers are available on Windows and macOS. Editable paths also support
-mounted Photo CDs and destinations that do not exist yet.
+Drop one `.PCD` file, folder, or mounted Photo CD onto the file list. For a
+folder or disc, the app adds each convertible image it discovers. You can also
+enter a source path or use **Add file** to open the native file picker on
+Windows and macOS.
 
-Use **Dry run** to review output paths, existing-file skips, and conflicts.
-The desktop dry run can write a per-user log outside the destination.
-Conversion checks output writability and IPE integrity.
+The destination defaults to the first queued file’s directory. To change it,
+edit **Destination directory**, drop a folder onto that field, or use
+**Choose Destination** on Windows or macOS. For a read-only Photo CD, select
+a writable directory before converting.
 
-**Convert to PNG** runs the conversion with the selected settings. Use
-**Cancel** to stop scheduling new images and wait for cleanup. The final progress
-includes images cancelled in flight and excludes images that never started.
-**Open log** shows the active run's paged log. Logs are saved under
-`pcdgui/logs` in the operating system's per-user configuration directory.
+Open **Config** to set resolution, bit depth, workers, compression, and other
+conversion options. **Convert** processes the queue. Rows show `-`, `running`,
+`ok`, or `failed`. Select a row to see its details, including why an existing
+output was skipped. **Exit** asks for confirmation during active work and
+closes the window after cancellation and cleanup.
 
 For large 64Base images, memory use can be substantial. `-workers 1` reduces
 peak memory and may suit optical drives better than the default of two workers.
@@ -118,10 +119,8 @@ A Windows amd64 CLI dry run with `-metadata` planned PNG and JSON outputs
 for a placeholder `.pcd` with spaces and Unicode in both paths. The source
 checksum was unchanged and the missing destination stayed absent.
 
-On Windows, the desktop app and CLI produced identical PNG and JSON files
-from the same genuine PCD at 16Base and 16-bit. The GUI dry run left its
-destination untouched. Closing during a batch showed the cancellation
-confirmation, waited for cleanup, and allowed the subsequent idle close.
+Earlier Windows checks produced identical PNG and JSON files from the desktop
+app and CLI using the same genuine PCD at 16Base and 16-bit.
 
 Earlier CLI checks on genuine Photo CD files verified every RGB sample
 against the decoder at 8-bit Base/16, 16-bit 16Base, and 16-bit 64Base with
