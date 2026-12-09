@@ -1,6 +1,6 @@
 # pcdgopng GoYUI desktop frontend
 
-Version 1.3, revised 2026-12-07
+Version 1.3, revised 2026-12-09
 
 ## Scope
 
@@ -20,7 +20,7 @@ The desktop workflow covers source and destination selection, a dry run, convers
 
 Both commands call `ResolveDestination`, `Discover`, `Plan`, and `Process` in order as applicable. The CLI's `-info` branch uses discovery and calls the decoder's metadata reader without pixel decoding. CLI flags, output naming, exit codes, and the default destination remain as documented. A blank CLI destination defaults to the source file's parent or the input directory. The GUI requires a destination.
 
-`Discover` returns the source files and search root, recoverable walk errors, and a fatal error when discovery cannot proceed. `Plan` returns a `PlanItem` for each source containing its PNG and optional JSON paths plus any preflight error or existing-output skip. Dry runs use the plan directly and leave the destination untouched. They distinguish planned items, existing-output skips, and conflicts.
+`Discover` returns the source files and search root, recoverable walk errors, and a fatal error when discovery cannot proceed. `Plan` returns a `PlanItem` for each source containing its PNG and optional JSON paths plus any preflight error or existing-output skip. Both dry runs check paths and distinguish planned items, existing-output skips, and conflicts. The CLI writes nothing to the filesystem. The GUI can write a per-user log outside the destination. Conversion checks output writability and IPE integrity.
 
 `Process` runs up to the smaller of the configured worker count and the number of items. Its callback runs serially on the coordinator and receives one `ItemResult` per completed worker item, with the cumulative `Summary`. Results carry dimensions, actual output resolution and depth, decoder warnings, and separate item and cleanup errors. The report follows each item's temporary-file cleanup. Rows that never reach a worker are counted in the final summary. Degraded results count once as converted and are also reported as a subset. Shared output code preserves sRGB, embedded metadata, optional sidecars, conflict checks, overwrite rules, and temporary-file publication.
 
@@ -51,7 +51,7 @@ The dependency is [GoYUI commit c8aaeed68544](https://github.com/archeopternix/g
 2. While the job is active, disable path editing, pickers, and start actions, and hide settings. Once the worker returns and GoYUI signals readiness, restore the controls with their previous values.
 3. The worker validates the destination, discovers sources, and plans output paths. Recoverable discovery errors are logged and surviving images can still be processed. An empty plan fails with an actionable diagnostic.
 4. During conversion, report the number of terminal items divided by the planned total through `JobRun.ReportProgress`. GoYUI coalesces progress updates. The dry run reports the same fraction as it visits the plan. Desktop dry runs never count items as converted.
-5. The Cancel action signals the worker context. The coordinator stops dispatching work and waits for in-flight workers to finish. Cancelled and unstarted counts are separate. A concurrent conversion or cleanup failure remains visible even when the user requests cancellation.
+5. The Cancel action signals the worker context. The coordinator stops dispatching work and waits for in-flight workers to finish. After cleanup, the job reports the final processed fraction using the window lifetime context. This includes items cancelled in flight and excludes unstarted items. A concurrent conversion or cleanup failure remains visible even when the user requests cancellation.
 6. On close during an active run, show a cancellation confirmation and veto immediate closure. If confirmed, keep the window open through cleanup and let the user close it after the job finishes. When the graphics loop exits, cancel the parent context and wait for any active worker before releasing the log handle.
 7. Post UI changes through `App.Post`. Terminal UI updates use the window lifetime context so that cancelling a run still delivers its summary. The worker closes the log writer before returning. GoYUI then publishes the terminal job state.
 

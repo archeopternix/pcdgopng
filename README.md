@@ -35,7 +35,7 @@ an existing JSON sidecar causes the whole job to be skipped unless
 `-overwrite` is specified. PNG files always include an sRGB marker
 (perceptual intent) and selected source metadata. `-info` reads headers and
 shows the advertised internal resolution. `-dry-run` shows planned paths,
-skips, and collisions without decoding pixels or creating files.
+skips, and collisions without decoding pixels or writing to the filesystem.
 
 The default is 16-bit sRGB/D65 and automatic highest usable native resolution.
 Use `-depth 8` for 8-bit output. `-resolution` accepts `auto`, `base/16`,
@@ -85,10 +85,14 @@ Native pickers are available on Windows and macOS. Editable paths also support
 mounted Photo CDs and destinations that do not exist yet.
 
 Use **Dry run** to review output paths, existing-file skips, and conflicts.
+The desktop dry run can write a per-user log outside the destination.
+Conversion checks output writability and IPE integrity.
+
 **Convert to PNG** runs the conversion with the selected settings. Use
-**Cancel** to stop scheduling new images and wait for cleanup. **Open log**
-shows the active run's paged log. Logs are saved under `pcdgui/logs` in the
-operating system's per-user configuration directory.
+**Cancel** to stop scheduling new images and wait for cleanup. The final progress
+includes images cancelled in flight and excludes images that never started.
+**Open log** shows the active run's paged log. Logs are saved under
+`pcdgui/logs` in the operating system's per-user configuration directory.
 
 For large 64Base images, memory use can be substantial. `-workers 1` reduces
 peak memory and may suit optical drives better than the default of two workers.
@@ -109,6 +113,10 @@ can leave an incomplete copy or a temporary file named `.pcdgopng-*`.
 Both commands built with Go 1.27.3 and `CGO_ENABLED=0` for Windows amd64.
 Linux amd64 and macOS arm64 cross-builds passed. `go vet ./...` and
 `go mod verify` passed.
+
+A Windows amd64 CLI dry run with `-metadata` planned PNG and JSON outputs
+for a placeholder `.pcd` with spaces and Unicode in both paths. The source
+checksum was unchanged and the missing destination stayed absent.
 
 On Windows, the desktop app and CLI produced identical PNG and JSON files
 from the same genuine PCD at 16Base and 16-bit. The GUI dry run left its

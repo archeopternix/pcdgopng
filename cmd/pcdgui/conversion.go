@@ -77,7 +77,7 @@ func (l *runLog) preview() string {
 	return strings.TrimSuffix(preview.String(), "\n")
 }
 
-func runConversion(ctx context.Context, task *yui.JobRun, input string, opts convert.Options, log *runLog, view runDisplay) (runErr error) {
+func runConversion(ctx, windowCtx context.Context, task *yui.JobRun, input string, opts convert.Options, log *runLog, view runDisplay) (runErr error) {
 	mode := "Convert"
 	if task.Mode() == yui.Simulate {
 		mode = "Dry run"
@@ -213,6 +213,8 @@ func runConversion(ctx context.Context, task *yui.JobRun, input string, opts con
 			}
 			_ = task.ReportProgress(ctx, float64(total-counts.NotStarted)/float64(total))
 		})
+		// Publish the final count even if cancellation stopped live updates.
+		_ = task.ReportProgress(windowCtx, float64(total-counts.NotStarted)/float64(total))
 		summary = fmt.Sprintf("Converted %d (warnings %d) | Skipped %d | Failed %d | Cancelled %d | Not started %d | Cleanup errors %d | Discovery errors %d",
 			counts.Converted, counts.Degraded, counts.Skipped, counts.Failed, counts.Cancelled, counts.NotStarted, counts.CleanupFailed, len(walkErrors))
 		if counts.Failed != 0 || counts.CleanupFailed != 0 {

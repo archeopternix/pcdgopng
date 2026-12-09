@@ -90,7 +90,7 @@ func run() error {
 			},
 		}
 		err := job.Start(ctx, mode, func(workCtx context.Context, task *yui.JobRun) error {
-			return runConversion(workCtx, task, input, opts, entry, display)
+			return runConversion(workCtx, ctx, task, input, opts, entry, display)
 		})
 		if err == nil {
 			setScanning(true)

@@ -1,16 +1,16 @@
 # pcdgopng — implementation specification
 
-Version 1.1 | Standalone Pure-Go Kodak Photo CD to PNG command-line application | Codex implementation brief
+Version 1.1 | Pure Go Kodak Photo CD to PNG command-line application
 
 ## 1. Objective
 
-Build a small, reliable command-line application for archiving Kodak Photo CDs at their highest genuinely available native resolution. Accept an individual PCD file, directory tree or OS-mounted optical disc and export lossless PNG images. Preserve image orientation, precision and available scanner/film metadata. The sole non-standard-library dependency is the independently released `pcd_decode_go` decoder. This application must not implement any PCD-specific binary parsing, Huffman decoding, interpolation or color conversion itself.
+Build a small, reliable command-line application for archiving Kodak Photo CDs at their highest genuinely available native resolution. Accept an individual PCD file, directory tree or OS-mounted optical disc and export lossless PNG images. Preserve image orientation, precision and available scanner/film metadata. The CLI and shared conversion package depend on the Go standard library and the independently maintained `pcd_decode_go` decoder. This application must not implement any PCD-specific binary parsing, Huffman decoding, interpolation or color conversion itself.
 
 Companion contract: `pcd_decode_go_concept_v1.1.md`. The decoder is derived from the supplied pcdDecode v1.0.17 C++ reference; the CLI is a new application. The original `main.cpp` is useful for understanding IPE path discovery and output conventions but its libjpeg and platform threading code are not to be ported. No C++ reference binary is required in the deployed application.
 
 ### Product requirements
 
-- Go 1.27, pure Go, CGO disabled, no subprocesses, native DLLs or external image converters.
+- Go 1.27.3 or later, pure Go, CGO disabled, no subprocesses, native DLLs or external image converters in the CLI.
 - Single executable for Windows, Linux and macOS; use OS-provided filesystem access.
 - Native Base/16 through 64Base through the decoder, automatically selecting highest usable resolution.
 - PNG 16-bit per channel by default; explicit 8-bit option; conventional sRGB D65 by default and exclusively in v1.1 CLI.
@@ -18,17 +18,16 @@ Companion contract: `pcd_decode_go_concept_v1.1.md`. The decoder is derived from
 - Recursive batch processing, bounded workers, clear progress and warning/error reporting.
 - Preserve original source files. Do not silently replace an existing destination.
 - Embed sRGB declaration and selected source metadata in PNG; optional full JSON sidecar.
-- Support info and dry-run without creating output files. No GUI, database, cloud service, configuration framework, raw optical-sector access or ISO mounting.
+- Support info and dry-run without creating output files. The [desktop frontend](pcdgopng_gui_concept_v1.3.md) has its own specification. Database, cloud service, configuration framework, raw optical-sector access and ISO mounting are outside the CLI scope.
 
 ## 2. Repository, dependency and license
 
 ```text
 pcdgopng/
-  main.go
-  discovery.go
-  convert.go
-  png.go
-  metadata.go
+  cmd/cli/
+  cmd/pcdgui/
+  internal/convert/
+  scripts/build.ps1
   go.mod
   go.sum
   README.md
@@ -37,17 +36,20 @@ pcdgopng/
   .gitignore
 ```
 
-One production package `main`. No artificial services, interfaces or factories. File boundaries are organizational, not architectural. Keep CLI logic simple; avoid dependencies such as Cobra, Viper, imaging or third-party PNG writers.
+`cmd/cli` builds `pcdgopng` and handles flags, signals, console output and exit codes. `cmd/pcdgui` builds the GoYUI desktop app. Both use `internal/convert` for discovery, output planning, workers, decoding and publication. Keep the CLI independent of the desktop dependencies.
 
 ```go
 module github.com/archeopternix/pcdgopng
 
-go 1.27
+go 1.27.3
 
-require github.com/archeopternix/pcd_decode_go v1.0.0
+require (
+    github.com/archeopternix/goyui v0.0.0-20261207115832-c8aaeed68544
+    github.com/archeopternix/pcd_decode_go v0.0.0-20261128134421-139d06b8a445
+)
 ```
 
-Module path and dependency version are proposed release values. Do not claim the library tag exists until published. During local development use a local `go.work` or temporary replace directive; do not commit machine-specific paths or publish a module that requires them. Pin an actual released library version before release. The two repositories must not contain duplicated decoder code or a reverse dependency.
+The [module file](../go.mod) pins the direct dependencies and records the desktop app's indirect dependencies.
 
 The Go CLI is licensed under GPL-2.0-only, aligned with the decoder. Distribution of the combined executable requires corresponding source and license notices for both repositories. The C++ reference retains its upstream grants, including the separate terms for the HP sRGB profile and the IJG sample code. The Go CLI uses the standard PNG sRGB chunk.
 
@@ -163,7 +165,7 @@ Discover, plan, preflight, then convert eligible jobs with bounded concurrency. 
 
 ### Dry run
 
-Print source-to-destination mappings, requested resolution/depth, existing-file skip decisions, collisions and anticipated sidecars. No decoding pixels, file creation, directory creation or modifications. Optional header reads may report advertised internal level, explicitly labelled unverified; do not promise actual 64Base or fallback level without decoding. Report failures discovered during planning.
+Report source-to-destination mappings, existing-file skips, conflicts and anticipated sidecars. The CLI dry run writes nothing to the filesystem. The GUI dry run can write a per-user log outside the destination. Both check paths and conflicts without decoding pixels. Conversion checks output writability and IPE integrity.
 
 ### Info
 
@@ -345,10 +347,10 @@ No automated test cases or test files shall be created without explicit authoriz
 | 1 vs 2 workers | Same decoded sample values and metadata; completion order may differ |
 | CGO disabled / cross-platform | Independent executable builds without C compiler or native libraries |
 
-Use actual PCD and professional IPE fixtures, including corrupted copies, only with permission. No genuine sample files were supplied in the analysis; end-to-end compatibility, performance and optical-drive behavior remain unverified. Do not claim successful 64Base validation based solely on compilation. Validate source checksums before/after conversion on representative media.
+Use actual PCD and professional IPE fixtures, including corrupted copies, only with permission. Compare source checksums before and after conversion on representative media. See the [README validation record](../README.md#validation) for completed checks and the [open points](pcdgopng_open_points.md) for remaining acceptance cases.
 
 ## 15. Codex instructions and definition of done
 
-Implement phases in order; do not modify decoder internals from this repository. If public API mismatch occurs, report dependency issue and resolve contract explicitly rather than copy format logic into CLI. Follow idiomatic Go 1.27, minimize LOC and unnecessary helper functions, avoid large monolithic functions, use concrete types, wrap errors with context and keep ownership obvious. No reflection, unsafe, CGO, external executables, unnecessary dependencies, unrequested tests or unrelated re-engineering. Run gofmt and `go build ./...`; verify CGO-disabled builds for target platforms. Document commands and actual outcomes, not invented benchmark results.
+Implement phases in order; do not modify decoder internals from this repository. If public API mismatch occurs, report dependency issue and resolve contract explicitly rather than copy format logic into CLI. Follow idiomatic Go, minimize LOC and unnecessary helper functions, avoid large monolithic functions, use concrete types, wrap errors with context and keep ownership obvious. No reflection, unsafe, CGO, external executables, unnecessary dependencies, unrequested tests or unrelated re-engineering. Run gofmt and `go build ./...`; verify CGO-disabled builds for target platforms. Document commands and actual outcomes, not invented benchmark results.
 
 Done means: two independently versionable repositories; CLI uses only public decoder API and standard library; lossless 8/16-bit PNG with correct sRGB marker; mounted-disc and individual-file operation; reliable output handling; meaningful warnings; source untouched; documentation, GPL compliance and actual manual acceptance evidence. The default 16-bit archive workflow does not replace retaining original Photo CD files, including professional IPE companions.

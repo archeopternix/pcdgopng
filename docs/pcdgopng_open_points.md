@@ -25,13 +25,14 @@ The original GUI concept called for dropping one PCD file or directory. The pinn
 
 ## 4. Progress during cancellation
 
-The final summary reports cancelled and unstarted items separately. The progress bar can lag behind because in-flight results report progress with the cancelled job context. [Desktop job implementation](../cmd/pcdgui/conversion.go)
+The final summary reports cancelled and unstarted items separately. After worker cleanup, the desktop job publishes the final processed fraction using the window lifetime context. [Desktop job implementation](../cmd/pcdgui/conversion.go)
 
-- [ ] Publish the final processed-item fraction after worker cleanup. Verify that the bar agrees with the terminal counts, including items cancelled in flight, and excludes unstarted items.
+- [x] Publish the final processed-item fraction after worker cleanup.
+- [ ] On Windows, cancel a one-worker batch with an image in flight and others queued. Verify that the bar agrees with the terminal counts, including items cancelled in flight, and excludes unstarted items. Check normal completion and cancellation through the close confirmation.
 
 ## 5. Concept consistency
 
-- [ ] Update the CLI concept to reflect the current command layout, shared conversion package, Go version, and pinned dependencies.
-- [ ] Document that the CLI dry run writes nothing and that the GUI dry run can write a per-user log outside the destination. Both modes check paths and conflicts. Output writability and IPE integrity are established during conversion.
+- [x] Update the CLI concept to reflect the current command layout, shared conversion package, Go version, and pinned dependencies.
+- [x] Document that the CLI dry run writes nothing and that the GUI dry run can write a per-user log outside the destination. Both modes check paths and conflicts. Output writability and IPE integrity are established during conversion.
 
-Start with archive and platform acceptance and the cancellation progress fix. Folder drops and Linux browsing depend on the chosen release requirements. GoYUI's YAML/JSON tooling, code generation, and widget package manager are part of its broader framework roadmap.
+Archive and platform acceptance remain open. Folder drops and Linux browsing depend on the chosen release requirements. GoYUI's YAML/JSON tooling, code generation, and widget package manager are part of its broader framework roadmap.
