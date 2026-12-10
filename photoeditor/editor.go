@@ -8,11 +8,10 @@ import (
 	"fmt"
 	"image"
 	"slices"
-	"strings"
 	"time"
 
 	yui "github.com/archeopternix/goyui"
-	"github.com/archeopternix/goyui/media"
+	"github.com/gogpu/ui/widget"
 )
 
 // Source contains decoded pixels and the scale relative to the full-resolution image.
@@ -45,13 +44,14 @@ type PhotoEditor struct {
 	options                      Options
 	editors                      []*FilterEditor
 	order                        []int
-	selected                     int
+	selected                     yui.Value[int]
+	filterRows                   yui.Value[[]string]
 	original, output             yui.Value[image.Image]
-	view                         yui.Value[media.ImageView]
+	view                         previewView
 	message                      yui.Value[string]
-	pipeline                     yui.Value[string]
 	reviewable, saveable, saving yui.Value[bool]
 	controls                     *yui.Region
+	filterActions                *yui.Region
 	queue                        chan struct{}
 	cancelWork                   context.CancelFunc
 	generation                   uint64
@@ -65,28 +65,34 @@ func New(ctx context.Context, options Options) *PhotoEditor {
 	e := &PhotoEditor{
 		ctx: ctx, stop: stop, options: options,
 		original: yui.NewValue[image.Image](nil), output: yui.NewValue[image.Image](nil),
-		view:       yui.NewValue(media.ImageView{Zoom: 1}),
-		message:    yui.NewValue("Loading original image…"),
-		pipeline:   yui.NewValue("No filters enabled"),
+		view:     previewView{yui.NewValue(float32(1)), yui.NewValue(float32(0)), yui.NewValue(float32(0))},
+		message:  yui.NewValue("Loading original image…"),
+		selected: yui.NewValue(-1), filterRows: yui.NewValue([]string{}),
 		reviewable: yui.NewValue(false), saveable: yui.NewValue(false), saving: yui.NewValue(false),
 		queue:    make(chan struct{}, 1),
-		controls: yui.NewRegion(yui.Text("")),
+		controls: yui.NewRegion(yui.Text("")), filterActions: yui.NewRegion(yui.Text("")),
 	}
 	e.editors = FilterEditors(e.changed)
-	for i := range e.editors {
-		e.order = append(e.order, i)
-	}
 	return e
 }
 
 // Component lays out the original, preview and filter controls.
 func (e *PhotoEditor) Component() yui.Component {
-	showing := yui.NewValue(0)
 	names := make([]string, len(e.editors))
 	for i, filter := range e.editors {
 		names[i] = filter.Name
 	}
-	e.showSettings()
+	var picker interface{ SetSelectedIndex(int) }
+	catalog := yui.DropdownWith("Add filter", "Add filter", names, yui.NewValue(-1), func(i int, _ string) {
+		e.addFilter(i)
+		// The native dropdown caches its selected index independently of the signal.
+		picker.SetSelectedIndex(-1)
+	})
+	addFilter := yui.WrapNative(catalog, func(w widget.Widget) widget.Widget {
+		picker = w.(interface{ SetSelectedIndex(int) })
+		return w
+	})
+	e.selectFilter(e.selected.Get())
 	header := []yui.Component{yui.Expanded(yui.Text("Photo Editor · " + e.options.Name).Bold())}
 	if e.options.LoadPreset != nil {
 		header = append(header, yui.Button("Load preset").OnClick(e.loadPreset))
@@ -97,87 +103,32 @@ func (e *PhotoEditor) Component() yui.Component {
 	return yui.Column().Padding(12).Gap(8).Children(
 		yui.Row().Gap(8).Align(yui.Center).Children(header...),
 		yui.Expanded(yui.Row().Gap(12).Children(
-			yui.Expanded(yui.Scroll().Gap(8).Children(
-				yui.Grid(2).Gap(10).Children(
-					media.ImageViewer(e.original, "Original", e.view, nil),
-					media.ImageViewer(e.output, "Preview", e.view, nil),
-				),
+			yui.Expanded(yui.Column().Gap(6).Children(
+				yui.Expanded(yui.Row().Gap(8).Children(
+					yui.Expanded(previewPanel(e.original, "Original", e.view)),
+					yui.Expanded(previewPanel(e.output, "Preview", e.view)),
+				)),
+				previewControls(e.view),
+				yui.Box(yui.BoxStyle{Height: 116, Align: yui.Stretch},
+					yui.Scroll().Padding(4).Children(e.controls)),
 			)),
-			yui.Box(yui.BoxStyle{Width: 240, Align: yui.Stretch},
-				yui.Scroll().Gap(8).Children(
-					yui.DropdownWith("Filter", "Filter", names, showing, func(i int, _ string) {
-						if i >= 0 && i < len(e.editors) {
-							e.selected = i
-							e.showSettings()
-						}
-					}),
-					e.controls,
-					yui.Button("Reset all").OnClick(e.reset),
+			yui.Box(yui.BoxStyle{Width: 210, Align: yui.Stretch, Border: true, PaddingX: 8, PaddingY: 6},
+				yui.Column().Gap(6).Children(
+					yui.Text("Filters").Bold(),
+					addFilter,
+					yui.Expanded(yui.List(e.filterRows, e.selected, 30, e.selectFilter)),
+					e.filterActions,
+					yui.Button("Reset all").Small().OnClick(e.reset),
 				),
 			),
 		)),
-		yui.Box(yui.BoxStyle{Height: 44, Align: yui.Stretch}, yui.Scroll().Children(yui.BoundLabel(e.message))),
+		yui.Box(yui.BoxStyle{Height: 36, Align: yui.Stretch}, yui.Scroll().Children(yui.BoundLabel(e.message))),
 		yui.Row().Gap(8).Children(
 			yui.Button("Review full resolution").EnabledWhen(e.reviewable).OnClick(func() { e.render(true) }),
 			yui.Button("Save PNG").Primary().EnabledWhen(e.saveable).OnClick(e.save),
 			yui.Button("Cancel").OnClick(e.Cancel),
 		),
 	)
-}
-
-func (e *PhotoEditor) showSettings() {
-	filter := e.editors[e.selected]
-	err := e.controls.Replace(yui.Column().Gap(6).Children(
-		yui.CheckboxWith("Enable "+filter.Name, filter.enabled, yui.CheckboxOptions{OnChange: func(bool) { e.changed() }}),
-		yui.Row().Gap(6).Children(
-			yui.Button("Move up").Small().OnClick(func() { e.move(-1) }),
-			yui.Button("Move down").Small().OnClick(func() { e.move(1) }),
-		),
-		yui.BoundLabel(e.pipeline),
-		filter.Component(),
-	))
-	if err != nil {
-		e.message.Set(err.Error())
-	}
-}
-
-func (e *PhotoEditor) pipelineLabel() string {
-	var names []string
-	for _, i := range e.order {
-		if f := e.editors[i]; f.enabled.Get() {
-			names = append(names, f.Name)
-		}
-	}
-	if len(names) == 0 {
-		return "No filters enabled"
-	}
-	return strings.Join(names, " → ")
-}
-
-func (e *PhotoEditor) move(delta int) {
-	if e.saving.Get() || !e.editors[e.selected].enabled.Get() {
-		return
-	}
-	from := slices.Index(e.order, e.selected)
-	for to := from + delta; to >= 0 && to < len(e.order); to += delta {
-		if e.editors[e.order[to]].enabled.Get() {
-			e.order[from], e.order[to] = e.order[to], e.order[from]
-			e.changed()
-			return
-		}
-	}
-}
-
-func (e *PhotoEditor) reset() {
-	if e.saving.Get() {
-		return
-	}
-	for i, f := range e.editors {
-		f.enabled.Set(false)
-		f.reset()
-		e.order[i] = i
-	}
-	e.changed()
 }
 
 // Open starts decoding the preview source.
@@ -210,7 +161,6 @@ func (e *PhotoEditor) Cancel() {
 }
 
 func (e *PhotoEditor) changed() {
-	e.pipeline.Set(e.pipelineLabel())
 	if e.saving.Get() || e.preview.Image == nil || e.ctx.Err() != nil {
 		return
 	}
@@ -283,6 +233,7 @@ func (e *PhotoEditor) save() {
 	src, review := e.reviewed, e.result
 	e.saving.Set(true)
 	e.controls.SetVisible(false)
+	e.filterActions.SetVisible(false)
 	e.reviewable.Set(false)
 	e.saveable.Set(false)
 	e.message.Set("Saving PNG…")
@@ -292,6 +243,7 @@ func (e *PhotoEditor) save() {
 			e.saving.Set(false)
 			if err != nil {
 				e.controls.SetVisible(true)
+				e.filterActions.SetVisible(true)
 				e.saveable.Set(true)
 				e.message.Set(err.Error())
 				return

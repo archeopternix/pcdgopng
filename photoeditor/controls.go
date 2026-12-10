@@ -20,6 +20,14 @@ func FilterEditors(change func()) []*FilterEditor {
 		change = func() {}
 	}
 	return []*FilterEditor{
+		filterEditor("basic-adjustments", "Basic Adjustments", func() BasicAdjustmentsConfig { return BasicAdjustmentsConfig{} }, newBasicAdjustments,
+			func(c *BasicAdjustmentsConfig, change, _ func()) []yui.Component {
+				return []yui.Component{yui.Grid(3).Gap(8).Children(
+					number("Brightness", &c.Brightness, -5, 5, 0.05, change),
+					number("Contrast", &c.Contrast, -1, 1, 0.01, change),
+					number("Color strength", &c.ColorStrength, -1, 1, 0.01, change),
+				)}
+			}, nil, change),
 		filterEditor("vignette", "Vignette", defaultVignette, newVignette,
 			func(c *vignetteSettings, change, refresh func()) []yui.Component {
 				return append([]yui.Component{

@@ -44,9 +44,9 @@ The Fluent window starts at 820 × 560 logical pixels. The settings wrap at narr
 
 ## Photo Editor and presets
 
-Double-click a queued PCD to open the editor. Choose a filter, enable it, and adjust its controls. **Move up** and **Move down** set the order of enabled filters. **Original** and **Preview** share zoom and pan. The preview starts from a smaller decode for high-resolution images, debounces edits, and displays the newest completed result.
+Double-click a queued PCD to open the editor. **Add filter** appends a filter to the list on the right. The selected filter's controls appear below **Original** and **Preview**. Change list order with **Up** and **Down**, clear **Enabled** to bypass a filter, or use **Remove**. **Basic Adjustments** applies brightness in EV, contrast, and color strength in that order. The panes share zoom and pan. The preview starts from a smaller decode for high-resolution images, debounces edits, and displays the newest completed result.
 
-**Save preset** stores the complete filter draft in a named JSON file. **Load preset** validates the file before replacing the draft. Version 1 stores stable filter IDs, processing order, enabled flags, and typed settings. Crop insets are stored as percentages, and sharpening radius is stored in export pixels. The desktop host reads and writes the file selected through its native dialogs.
+**Save preset** stores the complete filter draft in a named JSON file. **Load preset** validates the file before replacing the draft. Version 2 records which filters are on the list, their order, enabled flags, and typed settings. A version 1 preset adds its enabled filters in their saved order and retains the other settings for later use. Crop insets are stored as percentages, and sharpening radius is stored in export pixels. The desktop host reads and writes the file selected through its native dialogs.
 
 **Review full resolution** decodes the source at the configured export resolution and renders the current filters. Loading a preset or editing a setting requires a new review. **Save PNG** writes the reviewed image with the configured bit depth, destination, compression, metadata, and overwrite policy. **Cancel** discards the editor draft. When a PNG save is in progress, Cancel requests cancellation of that save.
 

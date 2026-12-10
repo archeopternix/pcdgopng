@@ -98,16 +98,19 @@ shows the selected file’s full path and details. **Delete** removes the
 selected entry from the queue only. **Exit** asks for confirmation during
 active work and closes the window after cancellation and cleanup.
 
-Double-click a queued PCD image to open the **Photo Editor**. Select a filter,
-enable it, and adjust its settings. Use **Move up** and **Move down** to change
-the order of enabled filters. The **Original** and **Preview** panes share
-zoom and pan. The live preview uses a smaller decode for high-resolution
-images.
+Double-click a queued PCD image to open the **Photo Editor**. Use **Add filter**
+to build the filter list on the right. Select a filter to adjust its settings
+below the **Original** and **Preview** panes. Use **Up**, **Down**, and
+**Remove** to manage the list, or clear **Enabled** to bypass a filter.
+**Basic Adjustments** groups brightness, contrast, and color strength.
+The panes share zoom and pan. The live preview uses a smaller decode for
+high-resolution images.
 
 Select **Save preset** and choose a name and location for the JSON file.
 The preset file dialogs start in the open image's folder.
-Presets store the filter order, which filters are enabled, and their settings,
-including settings for disabled filters. Open another PCD image and choose
+Presets store list membership, order, enabled state, and filter settings.
+Older presets load their enabled filters into the list and retain settings
+for filters you may add later. Open another PCD image and choose
 **Load preset** to replace its current filter draft and refresh the preview.
 The same file can be reused across sessions and images. Each image still
 uses the export settings chosen in **Config** and requires its own
