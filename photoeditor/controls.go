@@ -20,7 +20,7 @@ func FilterEditors(change func()) []*FilterEditor {
 		change = func() {}
 	}
 	return []*FilterEditor{
-		filterEditor("Vignette", defaultVignette, newVignette,
+		filterEditor("vignette", "Vignette", defaultVignette, newVignette,
 			func(c *vignetteSettings, change, refresh func()) []yui.Component {
 				return append([]yui.Component{
 					choice("Mode", &c.Mode, []string{"Auto", "Manual", "Calibrated"}, change),
@@ -45,7 +45,7 @@ func FilterEditors(change func()) []*FilterEditor {
 				c.AnalysisRegion, err = insetRect(c.AnalysisRegion, b)
 				return err
 			}, change),
-		filterEditor("Black frame removal", filters.DefaultBlackFrameConfig, filters.NewBlackFrame,
+		filterEditor("black-frame", "Black frame removal", filters.DefaultBlackFrameConfig, filters.NewBlackFrame,
 			func(c *filters.BlackFrameConfig, change, _ func()) []yui.Component {
 				return append([]yui.Component{
 					choice("Mode", &c.Mode, []string{"Manual", "Auto"}, change),
@@ -69,7 +69,7 @@ func FilterEditors(change func()) []*FilterEditor {
 				c.Rect, err = insetRect(c.Rect, b)
 				return err
 			}, change),
-		filterEditor("Crop", filters.DefaultCropConfig, filters.NewCrop,
+		filterEditor("crop", "Crop", filters.DefaultCropConfig, filters.NewCrop,
 			func(c *filters.CropConfig, change, _ func()) []yui.Component {
 				return append([]yui.Component{}, insets(&c.Rect, change)...)
 			}, func(c *filters.CropConfig, b image.Rectangle, scale float64) error {
@@ -77,20 +77,20 @@ func FilterEditors(change func()) []*FilterEditor {
 				c.Rect, err = insetRect(c.Rect, b)
 				return err
 			}, change),
-		filterEditor("Rotate", filters.DefaultRotateConfig, filters.NewRotate,
+		filterEditor("rotate", "Rotate", filters.DefaultRotateConfig, filters.NewRotate,
 			func(c *filters.RotateConfig, change, _ func()) []yui.Component {
 				return append([]yui.Component{
 					number("Angle (°)", &c.AngleDegrees, -180, 180, 0.1, change),
 				}, geometryFields(&c.Canvas, &c.Interpolation, &c.Fill, change)...)
 			}, nil, change),
-		filterEditor("Flip", filters.DefaultFlipConfig, filters.NewFlip,
+		filterEditor("flip", "Flip", filters.DefaultFlipConfig, filters.NewFlip,
 			func(c *filters.FlipConfig, change, _ func()) []yui.Component {
 				return []yui.Component{
 					toggle("Flip horizontally", &c.Horizontal, change),
 					toggle("Flip vertically", &c.Vertical, change),
 				}
 			}, nil, change),
-		filterEditor("Straighten", filters.DefaultStraightenConfig, filters.NewStraighten,
+		filterEditor("straighten", "Straighten", filters.DefaultStraightenConfig, filters.NewStraighten,
 			func(c *filters.StraightenConfig, change, _ func()) []yui.Component {
 				return append([]yui.Component{
 					choice("Mode", &c.Mode, []string{"Manual", "Auto"}, change),
@@ -99,7 +99,7 @@ func FilterEditors(change func()) []*FilterEditor {
 					number("Minimum confidence", &c.MinConfidence, 0, 1, 0.01, change),
 				}, geometryFields(&c.Canvas, &c.Interpolation, &c.Fill, change)...)
 			}, nil, change),
-		filterEditor("Film fade", filters.DefaultFilmFadeConfig, filters.NewFilmFade,
+		filterEditor("film-fade", "Film fade", filters.DefaultFilmFadeConfig, filters.NewFilmFade,
 			func(c *filters.FilmFadeConfig, change, _ func()) []yui.Component {
 				return []yui.Component{
 					choice("Mode", &c.Mode, []string{"Manual", "Auto"}, change),
@@ -117,7 +117,7 @@ func FilterEditors(change func()) []*FilterEditor {
 					choice("Gamut", &c.Protection, []string{"Protect color", "Clip channels"}, change),
 				}
 			}, nil, change),
-		filterEditor("Color cast", filters.DefaultColorCastConfig, filters.NewColorCast,
+		filterEditor("color-cast", "Color cast", filters.DefaultColorCastConfig, filters.NewColorCast,
 			func(c *filters.ColorCastConfig, change, _ func()) []yui.Component {
 				return []yui.Component{
 					choice("Mode", &c.Mode, []string{"Manual", "Auto"}, change),
@@ -133,7 +133,7 @@ func FilterEditors(change func()) []*FilterEditor {
 					choice("Gamut", &c.Protection, []string{"Protect color", "Clip channels"}, change),
 				}
 			}, nil, change),
-		filterEditor("White balance", filters.DefaultWhiteBalanceConfig, filters.NewWhiteBalance,
+		filterEditor("white-balance", "White balance", filters.DefaultWhiteBalanceConfig, filters.NewWhiteBalance,
 			func(c *filters.WhiteBalanceConfig, change, _ func()) []yui.Component {
 				return []yui.Component{
 					choice("Mode", &c.Mode, []string{"Manual", "Auto"}, change),
@@ -146,7 +146,7 @@ func FilterEditors(change func()) []*FilterEditor {
 					choice("Gamut", &c.Protection, []string{"Protect color", "Clip channels"}, change),
 				}
 			}, nil, change),
-		filterEditor("Auto levels", filters.DefaultAutoLevelsConfig, filters.NewAutoLevels,
+		filterEditor("auto-levels", "Auto levels", filters.DefaultAutoLevelsConfig, filters.NewAutoLevels,
 			func(c *filters.AutoLevelsConfig, change, _ func()) []yui.Component {
 				return []yui.Component{
 					choice("Mode", &c.Mode, []string{"Manual", "Auto"}, change),
@@ -159,7 +159,7 @@ func FilterEditors(change func()) []*FilterEditor {
 					choice("Gamut", &c.Protection, []string{"Protect color", "Clip channels"}, change),
 				}
 			}, nil, change),
-		filterEditor("Exposure", filters.DefaultExposureConfig, filters.NewExposure,
+		filterEditor("exposure", "Exposure", filters.DefaultExposureConfig, filters.NewExposure,
 			func(c *filters.ExposureConfig, change, _ func()) []yui.Component {
 				return []yui.Component{
 					choice("Mode", &c.Mode, []string{"Manual", "Auto"}, change),
@@ -170,7 +170,7 @@ func FilterEditors(change func()) []*FilterEditor {
 					choice("Gamut", &c.Protection, []string{"Protect color", "Clip channels"}, change),
 				}
 			}, nil, change),
-		filterEditor("Shadows", filters.DefaultShadowsConfig, filters.NewShadows,
+		filterEditor("shadows", "Shadows", filters.DefaultShadowsConfig, filters.NewShadows,
 			func(c *filters.ShadowsConfig, change, _ func()) []yui.Component {
 				return []yui.Component{
 					choice("Mode", &c.Mode, []string{"Manual", "Auto"}, change),
@@ -181,7 +181,7 @@ func FilterEditors(change func()) []*FilterEditor {
 					choice("Gamut", &c.Protection, []string{"Protect color", "Clip channels"}, change),
 				}
 			}, nil, change),
-		filterEditor("Highlights", filters.DefaultHighlightsConfig, filters.NewHighlights,
+		filterEditor("highlights", "Highlights", filters.DefaultHighlightsConfig, filters.NewHighlights,
 			func(c *filters.HighlightsConfig, change, _ func()) []yui.Component {
 				return []yui.Component{
 					choice("Mode", &c.Mode, []string{"Manual", "Auto"}, change),
@@ -192,7 +192,7 @@ func FilterEditors(change func()) []*FilterEditor {
 					choice("Gamut", &c.Protection, []string{"Protect color", "Clip channels"}, change),
 				}
 			}, nil, change),
-		filterEditor("Contrast", filters.DefaultContrastConfig, filters.NewContrast,
+		filterEditor("contrast", "Contrast", filters.DefaultContrastConfig, filters.NewContrast,
 			func(c *filters.ContrastConfig, change, _ func()) []yui.Component {
 				return []yui.Component{
 					choice("Mode", &c.Mode, []string{"Manual", "Auto"}, change),
@@ -202,28 +202,28 @@ func FilterEditors(change func()) []*FilterEditor {
 					choice("Gamut", &c.Protection, []string{"Protect color", "Clip channels"}, change),
 				}
 			}, nil, change),
-		filterEditor("Gamma", filters.DefaultGammaConfig, filters.NewGamma,
+		filterEditor("gamma", "Gamma", filters.DefaultGammaConfig, filters.NewGamma,
 			func(c *filters.GammaConfig, change, _ func()) []yui.Component {
 				return []yui.Component{
 					number("Gamma", &c.Gamma, 0.2, 5, 0.01, change),
 					choice("Gamut", &c.Protection, []string{"Protect color", "Clip channels"}, change),
 				}
 			}, nil, change),
-		filterEditor("Saturation", filters.DefaultSaturationConfig, filters.NewSaturation,
+		filterEditor("saturation", "Saturation", filters.DefaultSaturationConfig, filters.NewSaturation,
 			func(c *filters.SaturationConfig, change, _ func()) []yui.Component {
 				return []yui.Component{
 					number("Amount", &c.Amount, -1, 1, 0.01, change),
 					choice("Gamut", &c.Protection, []string{"Protect color", "Clip channels"}, change),
 				}
 			}, nil, change),
-		filterEditor("Vibrance", filters.DefaultVibranceConfig, filters.NewVibrance,
+		filterEditor("vibrance", "Vibrance", filters.DefaultVibranceConfig, filters.NewVibrance,
 			func(c *filters.VibranceConfig, change, _ func()) []yui.Component {
 				return []yui.Component{
 					number("Amount", &c.Amount, -1, 1, 0.01, change),
 					choice("Gamut", &c.Protection, []string{"Protect color", "Clip channels"}, change),
 				}
 			}, nil, change),
-		filterEditor("Sharpen", filters.DefaultSharpenConfig, filters.NewSharpen,
+		filterEditor("sharpen", "Sharpen", filters.DefaultSharpenConfig, filters.NewSharpen,
 			func(c *filters.SharpenConfig, change, _ func()) []yui.Component {
 				return []yui.Component{
 					choice("Mode", &c.Mode, []string{"Manual", "Auto"}, change),

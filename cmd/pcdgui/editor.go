@@ -7,11 +7,76 @@ import (
 	"errors"
 	"fmt"
 	"image"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
 
 	"github.com/archeopternix/pcd_decode_go"
 	"github.com/archeopternix/pcdgopng/internal/convert"
 	"github.com/archeopternix/pcdgopng/photoeditor"
+	"github.com/gogpu/gogpu"
 )
+
+const maxPresetSize = 1 << 20
+
+func (w *desktopWindow) loadPreset(ctx context.Context, directory string) (string, []byte, error) {
+	paths, err := w.host.ShowOpenFileDialog(gogpu.FileDialogOptions{
+		Title: "Load photo editor preset", InitialDirectory: directory,
+		Filters: []gogpu.FileTypeFilter{{Name: "JSON preset", Extensions: []string{"*.json"}}},
+	})
+	if err != nil || len(paths) == 0 {
+		return "", nil, err
+	}
+	if err := ctx.Err(); err != nil {
+		return "", nil, err
+	}
+	file, err := os.Open(paths[0])
+	if err != nil {
+		return "", nil, err
+	}
+	data, readErr := io.ReadAll(io.LimitReader(file, maxPresetSize+1))
+	if err := errors.Join(readErr, file.Close(), ctx.Err()); err != nil {
+		return "", nil, err
+	}
+	if len(data) > maxPresetSize {
+		return "", nil, errors.New("preset exceeds 1 MiB")
+	}
+	return filepath.Base(paths[0]), data, nil
+}
+
+func (w *desktopWindow) savePreset(ctx context.Context, directory string, data []byte) (string, error) {
+	if len(data) > maxPresetSize {
+		return "", errors.New("preset exceeds 1 MiB")
+	}
+	path, err := w.host.ShowSaveFileDialog(gogpu.FileDialogOptions{
+		Title: "Save photo editor preset", InitialDirectory: directory, DefaultFilename: "Photo preset.json",
+		Filters: []gogpu.FileTypeFilter{{Name: "JSON preset", Extensions: []string{"*.json"}}},
+	})
+	if err != nil || path == "" {
+		return "", err
+	}
+	if !strings.EqualFold(filepath.Ext(path), ".json") {
+		return "", errors.New("choose a preset filename ending in .json")
+	}
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
+	file, err := os.CreateTemp(filepath.Dir(path), ".pcdgui-preset-*")
+	if err != nil {
+		return "", err
+	}
+	defer os.Remove(file.Name())
+	_, writeErr := file.Write(data)
+	if err := errors.Join(writeErr, file.Close(), ctx.Err()); err != nil {
+		return "", err
+	}
+	// Use the exact path confirmed in the native save dialog.
+	if err := os.Rename(file.Name(), path); err != nil {
+		return "", err
+	}
+	return filepath.Base(path), nil
+}
 
 func loadEditorSource(ctx context.Context, row queueRow, opts convert.Options, full bool) (photoeditor.Source, error) {
 	decode := opts

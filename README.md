@@ -104,6 +104,15 @@ the order of enabled filters. The **Original** and **Preview** panes share
 zoom and pan. The live preview uses a smaller decode for high-resolution
 images.
 
+Select **Save preset** and choose a name and location for the JSON file.
+The preset file dialogs start in the open image's folder.
+Presets store the filter order, which filters are enabled, and their settings,
+including settings for disabled filters. Open another PCD image and choose
+**Load preset** to replace its current filter draft and refresh the preview.
+The same file can be reused across sessions and images. Each image still
+uses the export settings chosen in **Config** and requires its own
+full-resolution review.
+
 Select **Review full resolution** to see the result at the configured export
 resolution and bit depth. **Save PNG** writes the reviewed image to the
 configured destination and uses the existing metadata and overwrite settings.

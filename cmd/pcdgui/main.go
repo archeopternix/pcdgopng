@@ -273,8 +273,10 @@ func run() error {
 			Load: func(workCtx context.Context, full bool) (photoeditor.Source, error) {
 				return loadEditorSource(workCtx, row, opts, full)
 			},
-			Post:     func(update func()) { window.post(ctx, update) },
-			OnCancel: closeEditor,
+			Post:       func(update func()) { window.post(ctx, update) },
+			OnCancel:   closeEditor,
+			LoadPreset: func() (string, []byte, error) { return window.loadPreset(ctx, filepath.Dir(row.source)) },
+			SavePreset: func(data []byte) (string, error) { return window.savePreset(ctx, filepath.Dir(row.source), data) },
 			OnSaved: func(message string) {
 				closeEditor()
 				updateRow(row.source, "ok", message)

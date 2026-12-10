@@ -4,6 +4,7 @@ package photoeditor
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"image"
 	"math"
@@ -28,10 +29,13 @@ type Review struct {
 // FilterEditor exposes the settings for an individual filter as a GoYUI component.
 type FilterEditor struct {
 	Name     string
+	id       string
 	enabled  yui.Value[bool]
 	form     *yui.Region
 	reset    func()
 	snapshot func() operation
+	settings func() (json.RawMessage, error)
+	restore  func(json.RawMessage) (func(), error)
 }
 
 // Component returns the filter settings and reset control.
@@ -43,12 +47,11 @@ func (f *FilterEditor) Filter(bounds image.Rectangle, scale float64) (filters.Fi
 	return f.snapshot().build(bounds, scale)
 }
 
-func filterEditor[C any, F filters.Filter](name string, defaults func() C, constructor func(...C) (F, error),
+func filterEditor[C any, F filters.Filter](id, name string, defaults func() C, constructor func(...C) (F, error),
 	bind func(*C, func(), func()) []yui.Component, mapConfig func(*C, image.Rectangle, float64) error, change func()) *FilterEditor {
 	config := defaults()
-	f := &FilterEditor{Name: name, enabled: yui.NewValue(false), form: yui.NewRegion(yui.Text(""))}
-	f.snapshot = func() operation {
-		snapshot := config
+	f := &FilterEditor{Name: name, id: id, enabled: yui.NewValue(false), form: yui.NewRegion(yui.Text(""))}
+	operationFor := func(snapshot C) operation {
 		return operation{name, func(b image.Rectangle, scale float64) (filters.Filter, error) {
 			cfg := snapshot
 			if mapConfig != nil {
@@ -59,7 +62,24 @@ func filterEditor[C any, F filters.Filter](name string, defaults func() C, const
 			return constructor(cfg)
 		}}
 	}
+	f.snapshot = func() operation { return operationFor(config) }
 	var refresh func()
+	f.settings = func() (json.RawMessage, error) { return json.Marshal(config) }
+	f.restore = func(data json.RawMessage) (func(), error) {
+		cfg := defaults()
+		if err := decodePreset(data, &cfg); err != nil {
+			return nil, err
+		}
+		// Presets store insets as percentages. Validate them in a 100-pixel
+		// reference frame so validation doesn't depend on the open image.
+		if _, err := operationFor(cfg).build(image.Rect(0, 0, 100, 100), 1); err != nil {
+			return nil, err
+		}
+		return func() {
+			config = cfg
+			refresh()
+		}, nil
+	}
 	f.reset = func() {
 		config = defaults()
 		refresh()
@@ -144,6 +164,11 @@ func insets(rect *image.Rectangle, change func()) []yui.Component {
 }
 
 func insetRect(inset, b image.Rectangle) (image.Rectangle, error) {
+	for _, edge := range []int{inset.Min.X, inset.Min.Y, inset.Max.X, inset.Max.Y} {
+		if edge < 0 || edge >= 100 {
+			return image.Rectangle{}, fmt.Errorf("insets must be between 0 and 99%%")
+		}
+	}
 	if inset.Min.X+inset.Max.X >= 100 || inset.Min.Y+inset.Max.Y >= 100 {
 		return image.Rectangle{}, fmt.Errorf("opposite insets must total less than 100%%")
 	}

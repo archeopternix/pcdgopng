@@ -33,6 +33,9 @@ type Options struct {
 	Post     func(func())
 	OnSaved  func(string)
 	OnCancel func()
+	// Preset callbacks return an empty name when the user cancels the file picker.
+	LoadPreset func() (name string, data []byte, err error)
+	SavePreset func(data []byte) (name string, err error)
 }
 
 // PhotoEditor owns a single draft and its preview. Call its methods on the UI thread.
@@ -84,8 +87,15 @@ func (e *PhotoEditor) Component() yui.Component {
 		names[i] = filter.Name
 	}
 	e.showSettings()
+	header := []yui.Component{yui.Expanded(yui.Text("Photo Editor · " + e.options.Name).Bold())}
+	if e.options.LoadPreset != nil {
+		header = append(header, yui.Button("Load preset").OnClick(e.loadPreset))
+	}
+	if e.options.SavePreset != nil {
+		header = append(header, yui.Button("Save preset").OnClick(e.savePreset))
+	}
 	return yui.Column().Padding(12).Gap(8).Children(
-		yui.Text("Photo Editor · "+e.options.Name).Bold(),
+		yui.Row().Gap(8).Align(yui.Center).Children(header...),
 		yui.Expanded(yui.Row().Gap(12).Children(
 			yui.Expanded(yui.Scroll().Gap(8).Children(
 				yui.Grid(2).Gap(10).Children(
