@@ -17,7 +17,9 @@ import (
 	yui "github.com/archeopternix/goyui"
 	"github.com/archeopternix/pcd_decode_go"
 	"github.com/archeopternix/pcdgopng/internal/convert"
+	"github.com/archeopternix/pcdgopng/photoeditor"
 	"github.com/gogpu/gogpu"
+	"github.com/gogpu/ui/core/datatable"
 	"github.com/gogpu/ui/core/dialog"
 	"github.com/gogpu/ui/core/popover"
 	"github.com/gogpu/ui/core/scrollview"
@@ -138,6 +140,19 @@ func run() error {
 	metadata, strict, overwrite := yui.NewValue(false), yui.NewValue(false), yui.NewValue(false)
 	resolutions := [...]pcd.Resolution{pcd.Auto, pcd.Base16, pcd.Base4, pcd.Base, pcd.FourBase, pcd.SixteenBase, pcd.SixtyFourBase}
 	compressions := []string{"default", "fast", "best", "none"}
+	conversionOptions := func() convert.Options {
+		output := strings.TrimSpace(destination.Get())
+		if output == "" {
+			destinationChosen = false
+			updateDestination()
+			output = destination.Get()
+		}
+		return convert.Options{
+			Destination: output, Resolution: resolutions[resolution.Get()], Depth: [...]pcd.BitDepth{pcd.Depth16, pcd.Depth8}[depth.Get()],
+			Workers: workers.Get() + 1, Compression: compressions[compression.Get()],
+			Metadata: metadata.Get(), Strict: strict.Get(), Overwrite: overwrite.Get(),
+		}
+	}
 	var config *popover.Popover
 	var configButton widget.Widget
 	uiCtx := window.ui.Window().Context()
@@ -196,7 +211,9 @@ func run() error {
 		}
 		return filepath.Base(rows[row].source)
 	}, nil, nil)
+	var openEditor func(int)
 	queue := yui.WrapNative(table, func(w widget.Widget) widget.Widget {
+		w = &activatingTable{Widget: w.(*datatable.Widget), selected: selected, activate: openEditor}
 		drops.queue = w
 		return w
 	})
@@ -239,21 +256,50 @@ func run() error {
 		}
 	}
 
+	var editor *photoeditor.PhotoEditor
+	openEditor = func(index int) {
+		if !ready.Get() || index < 0 || index >= len(rows) {
+			return
+		}
+		row := rows[index]
+		opts := conversionOptions()
+		closeEditor := func() {
+			editor = nil
+			window.ui.SetRoot(window.root)
+			ready.Set(true)
+		}
+		next := photoeditor.New(ctx, photoeditor.Options{
+			Name: filepath.Base(row.source),
+			Load: func(workCtx context.Context, full bool) (photoeditor.Source, error) {
+				return loadEditorSource(workCtx, row, opts, full)
+			},
+			Post:     func(update func()) { window.post(ctx, update) },
+			OnCancel: closeEditor,
+			OnSaved: func(message string) {
+				closeEditor()
+				updateRow(row.source, "ok", message)
+				status.Set("Saved edited PNG")
+			},
+		})
+		root, err := nativeWidget(next.Component())
+		if err != nil {
+			status.Set(err.Error())
+			return
+		}
+		editor = next
+		ready.Set(false)
+		if config != nil {
+			config.Hide(uiCtx)
+		}
+		window.ui.SetRoot(root)
+		editor.Open()
+	}
+
 	start := func(first, end int) {
 		if !ready.Get() || first < 0 || end > len(rows) || first >= end {
 			return
 		}
-		output := strings.TrimSpace(destination.Get())
-		if output == "" {
-			destinationChosen = false
-			updateDestination()
-			output = destination.Get()
-		}
-		opts := convert.Options{
-			Destination: output, Resolution: resolutions[resolution.Get()], Depth: [...]pcd.BitDepth{pcd.Depth16, pcd.Depth8}[depth.Get()],
-			Workers: workers.Get() + 1, Compression: compressions[compression.Get()],
-			Metadata: metadata.Get(), Strict: strict.Get(), Overwrite: overwrite.Get(),
-		}
+		opts := conversionOptions()
 		var input []convert.Discovery
 		for i := first; i < end; i++ {
 			row := &rows[i]
@@ -334,6 +380,10 @@ func run() error {
 		OnChange(func(path string) { destinationChosen = strings.TrimSpace(path) != "" })
 
 	closeGuard := func() bool {
+		if editor != nil && editor.Saving() {
+			editor.Cancel()
+			return false
+		}
 		if cancelWork == nil {
 			return true
 		}

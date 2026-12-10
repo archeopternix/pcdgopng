@@ -33,6 +33,11 @@ Desktop dependencies
 GoYUI (github.com/archeopternix/goyui) is MIT-licensed.
 Copyright (c) 2026 archeopternix.
 
+The photo editor uses go-photofilters (github.com/archeopternix/go-photofilters)
+and GIFT (github.com/gohugoio/gift), which are MIT-licensed. Gonum
+(gonum.org/v1/gonum) is BSD-3-Clause licensed. See the dependency LICENSE files
+at the versions pinned in photoeditor/go.mod for the full notices.
+
 The GoGPU modules (github.com/gogpu), go-ffi and WebGPU bindings
 (github.com/go-webgpu), and signals (github.com/coregx/signals) are
 MIT-licensed. The linked golang.org/x modules use BSD-style licenses.

@@ -28,16 +28,18 @@ type pngMetadataWriter struct {
 	dst     io.Writer
 	prefix  []byte
 	depth   int
+	alpha   bool
 	ready   bool
 	entries [][2]string
 }
 
 func encodePNG(ctx context.Context, dst io.Writer, img image.Image, source string, metadata pcd.Metadata,
-	resolution pcd.Resolution, depth int, warnings []string, compression string) error {
+	resolution pcd.Resolution, depth int, warnings []string, compression string, alpha bool) error {
 	writer := &pngMetadataWriter{
 		ctx:     ctx,
 		dst:     dst,
 		depth:   depth,
+		alpha:   alpha,
 		entries: pngTextEntries(source, metadata, resolution, depth, warnings),
 	}
 	encoder := png.Encoder{CompressionLevel: compressionLevel(compression)}
@@ -87,7 +89,9 @@ func (w *pngMetadataWriter) writePrefix() error {
 		return errors.New("PNG encoder wrote an invalid IHDR checksum")
 	}
 	const truecolor = 2
-	if w.prefix[24] != byte(w.depth) || w.prefix[25] != truecolor {
+	const truecolorAlpha = 6
+	colorType := w.prefix[25]
+	if w.prefix[24] != byte(w.depth) || (colorType != truecolor && !(w.alpha && colorType == truecolorAlpha)) {
 		return fmt.Errorf("PNG encoder returned depth %d and color type %d, expected %d-bit RGB",
 			w.prefix[24], w.prefix[25], w.depth)
 	}

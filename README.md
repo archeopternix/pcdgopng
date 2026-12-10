@@ -57,8 +57,8 @@ on mounted optical media.
 
 ## Build
 
-Go 1.27.3 or newer is required. The decoder and GoYUI revisions are pinned in
-`go.mod`. To build the CLI alone:
+Go 1.27.3 or newer is required. The decoder, GoYUI, and go-photofilters
+revisions are pinned in the module files. Build the CLI directly with Go.
 
 ```powershell
 $env:CGO_ENABLED = "0"
@@ -97,6 +97,19 @@ queue. Rows show `-`, `running`, `ok`, or `failed`. The bottom status bar
 shows the selected file’s full path and details. **Delete** removes the
 selected entry from the queue only. **Exit** asks for confirmation during
 active work and closes the window after cancellation and cleanup.
+
+Double-click a queued PCD image to open the **Photo Editor**. Select a filter,
+enable it, and adjust its settings. Use **Move up** and **Move down** to change
+the order of enabled filters. The **Original** and **Preview** panes share
+zoom and pan. The live preview uses a smaller decode for high-resolution
+images.
+
+Select **Review full resolution** to see the result at the configured export
+resolution and bit depth. **Save PNG** writes the reviewed image to the
+configured destination and uses the existing metadata and overwrite settings.
+Geometry filters can produce a PNG with transparency. **Cancel** discards the
+draft. To replace an existing PNG, enable **Overwrite existing files** in
+**Config** before opening the editor.
 
 For large 64Base images, memory use can be substantial. `-workers 1` reduces
 peak memory and may suit optical drives better than the default of two workers.
@@ -141,5 +154,5 @@ the C++ reference, decoder, and desktop dependencies.
 
 When distributing either executable, include its complete corresponding source,
 build files, and applicable copyright and license notices. For the desktop
-app, include the pinned GoYUI and graphics dependencies and the Windows patch
-when applicable.
+app, include the photo editor module, its pinned filter and graphics
+dependencies, and the Windows patch when applicable.
