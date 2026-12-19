@@ -1,0 +1,15 @@
+{
+    "version": "0.2.0",
+    "configurations": [
+        {
+            "name": "PCD GUI",
+            "type": "go",
+            "request": "launch",
+            "mode": "auto",
+            "program": "${workspaceFolder}/cmd/pcdgui",
+            "cwd": "${workspaceFolder}",
+            "args": [
+            ]
+        }
+    ]
+}
