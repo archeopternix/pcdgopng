@@ -6,7 +6,7 @@ Version 1.1 | Pure Go Kodak Photo CD to PNG command-line application
 
 Build a small, reliable command-line application for archiving Kodak Photo CDs at their highest genuinely available native resolution. Accept an individual PCD file, directory tree or OS-mounted optical disc and export lossless PNG images. Preserve image orientation, precision and available scanner/film metadata. The CLI and shared conversion package depend on the Go standard library and the independently maintained `pcd_decode_go` decoder. This application must not implement any PCD-specific binary parsing, Huffman decoding, interpolation or color conversion itself.
 
-Companion contract: `pcd_decode_go_concept_v1.1.md`. The decoder is derived from the supplied pcdDecode v1.0.17 C++ reference; the CLI is a new application. The original `main.cpp` is useful for understanding IPE path discovery and output conventions but its libjpeg and platform threading code are not to be ported. No C++ reference binary is required in the deployed application.
+The [Photo CD decoder](https://github.com/archeopternix/pcd_decode_go) derives from the pcdDecode v1.0.17 C++ reference. The Go converter uses the decoder’s public API.
 
 ### Product requirements
 
@@ -18,7 +18,7 @@ Companion contract: `pcd_decode_go_concept_v1.1.md`. The decoder is derived from
 - Recursive batch processing, bounded workers, clear progress and warning/error reporting.
 - Preserve original source files. Do not silently replace an existing destination.
 - Embed sRGB declaration and selected source metadata in PNG; optional full JSON sidecar.
-- Support info and dry-run without creating output files. The [desktop frontend](pcdgopng_gui_concept_v1.3.md) has its own specification. Database, cloud service, configuration framework, raw optical-sector access and ISO mounting are outside the CLI scope.
+- Support info and dry-run without creating output files. The [desktop frontend](pcd-to-png-converter-codex-concept.md) has its own specification. Database, cloud service, configuration framework, raw optical-sector access and ISO mounting are outside the CLI scope.
 
 ## 2. Repository, dependency and license
 
@@ -38,20 +38,9 @@ pcdgopng/
 
 `cmd/cli` builds `pcdgopng` and handles flags, signals, console output and exit codes. `cmd/pcdgui` builds the GoYUI desktop app. Both use `internal/convert` for discovery, output planning, workers, decoding and publication. Keep the CLI independent of the desktop dependencies.
 
-```go
-module github.com/archeopternix/pcdgopng
-
-go 1.27.3
-
-require (
-    github.com/archeopternix/goyui v0.0.0-20261207115832-c8aaeed68544
-    github.com/archeopternix/pcd_decode_go v0.0.0-20261128134421-139d06b8a445
-)
-```
-
 The [module file](../go.mod) pins the direct dependencies and records the desktop app's indirect dependencies.
 
-The Go CLI is licensed under GPL-2.0-only, aligned with the decoder. Distribution of the combined executable requires corresponding source and license notices for both repositories. The C++ reference retains its upstream grants, including the separate terms for the HP sRGB profile and the IJG sample code. The Go CLI uses the standard PNG sRGB chunk.
+The Go CLI is licensed under GPL-2.0-only, aligned with the decoder. Distribution of the combined executable requires corresponding source and license notices for both repositories. See [NOTICE](../NOTICE) for attribution. The Go CLI uses the standard PNG sRGB chunk.
 
 ## 3. Responsibilities and integration contract
 
@@ -142,7 +131,7 @@ PHOTO_CD/
   OVERVIEW.PCD
 ```
 
-Reference `main.cpp` lines 720–750 constructs the sibling IPE hierarchy. Actual IPE association is the decoder's responsibility, not duplicated in CLI. Pass original PCD file path unchanged so the library retains directory context. Never copy just the PCD to a temporary directory before decoding (would lose companion IPE context).
+Pass the original PCD path to the decoder so it can locate companion IPE files in the surrounding directory tree. Copying an isolated PCD to a temporary directory loses this context.
 
 ### Algorithm
 
@@ -165,7 +154,7 @@ Discover, plan, preflight, then convert eligible jobs with bounded concurrency. 
 
 ### Dry run
 
-Report source-to-destination mappings, existing-file skips, conflicts and anticipated sidecars. The CLI dry run writes nothing to the filesystem. The GUI dry run can write a per-user log outside the destination. Both check paths and conflicts without decoding pixels. Conversion checks output writability and IPE integrity.
+Report source-to-destination mappings, existing-file skips, conflicts and anticipated sidecars. The CLI dry run checks paths and conflicts without decoding pixels or writing files. Conversion checks output writability and IPE integrity.
 
 ### Info
 
@@ -173,35 +162,18 @@ Call library ReadMetadata on each discovered file using an OS handle, close imme
 
 ## 7. Job model and concurrency
 
-Use small concrete types local to main package, for example:
+The [shared engine](../internal/convert/batch.go) dispatches planned files to a bounded pool of workers. It reports starts and results serially. Each completed job yields an `ItemResult` without retaining the decoded image. The cumulative `Summary` counts degraded conversions as a subset of converted files.
 
-```go
-type job struct {
-    source string
-    destination string
-    sidecar string
-}
+A CLI interruption or confirmed desktop cancellation stops dispatch. Active workers finish their files and clean up before the coordinator returns. The final summary counts jobs that never reached a worker as not started.
 
-type outcome struct {
-    job job
-    status status
-    width, height int
-    resolution pcd.Resolution
-    warnings []string
-    err error
-}
-```
+### Per-file processing
 
-Status enum distinguishes converted, degraded, skipped, failed and cancelled. Degraded is counted as a subset of converted in summary; do not count it twice. Do not place image.Image in completed outcome channel, as that keeps large decoded buffers alive. Use context from `signal.NotifyContext` (os.Interrupt and supported termination signal via portable handling as appropriate). Main goroutine owns result aggregation and progress output. A bounded channel of jobs feeds N workers; use sync.WaitGroup; close result channel once all workers finish. Send operations must not deadlock on cancellation. Each started job produces at most one outcome; coordinator can derive unstarted count from planned jobs. No fire-and-forget goroutines.
-
-Per-job flow:
-
-1. Check cancellation and existing-output policy.
+1. Check the existing-output policy.
 2. Decode with public library API and options. Release input resources via decoder ownership contract.
 3. Validate result non-nil, image non-nil, positive bounds, resolved bit depth and SRGB/D65. Do not alter pixels or quantize again.
 4. Encode into a temporary file in destination directory; optionally generate sidecar into separate temporary file. Check close/write errors.
-5. Check cancellation before publishing final path. Publish according to overwrite policy; handle concurrent destination creation without silently replacing existing files.
-6. Clean up temporary files on failure/cancellation. Report actual output status. Release image reference before taking another job.
+5. Publish according to overwrite policy; handle concurrent destination creation without silently replacing existing files.
+6. Clean up temporary files on failure. Report actual output status. Release image reference before taking another job.
 
 Optical drives are often seek-limited: `-workers 1` can improve reading behavior; default two workers is a proposed compromise, not benchmarked. For 64Base 16-bit images decoder estimate is 250–450 MiB peak per image plus encoder overhead. Two workers can exceed 500–900 MiB; document memory guidance. Do not launch one goroutine per image or hold all decoded images in memory. Optional adaptive memory scheduler is out of scope.
 
@@ -298,59 +270,4 @@ Counts illustrative. Summary invariants: converted + skipped + failed + cancelle
 
 `flag`, `os`, `os/signal`, `path/filepath`, `io`, `io/fs`, `context`, `sync`, `image/png`, `encoding/binary`, `encoding/json`, `hash/crc32`, `strings`, `sort` or `slices`, `fmt`, `errors`, `time`, `unicode/utf8`, and optionally `log/slog`, `runtime/debug` for build version. Only import what implementation actually uses. All image decoding goes through `pcd_decode_go`. Do not introduce a generic image conversion framework or register PCD globally.
 
-## 13. Implementation plan for Codex
-
-### Phase 1 — Foundation and CLI parsing (1–2 engineering hours)
-Create module, GPL notices, README and AGENTS; pin compatible decoder when available. Implement main returning exit status, flag parsing, validation, help/version, options mapping. No decoding implementation. Acceptance: build succeeds with CGO disabled after actual library dependency is available; invalid flags produce exit 2.
-
-### Phase 2 — Discovery and planning (1–2 h)
-Implement conventional disc tree discovery, generic recursive discovery, case-insensitive extension matching, overview exclusion, stable relative paths, collision detection and dry-run. Acceptance: directory and individual file mapping correct; dry-run creates no files; no source modifications.
-
-### Phase 3 — Decoder integration and basic PNG (1–2 h)
-Implement one-job conversion via DecodeFile; encode direct image with configured compression; temp files, destination checks, close errors, publication policy. Acceptance: valid 8/16-bit PNG, native dimensions, no second color conversion; actual resolution reported.
-
-### Phase 4 — Color tagging and metadata (2–3 h)
-Implement streaming prefix/chunk writer and iTXt metadata mapping, optional JSON sidecar, info mode. Acceptance: correct PNG CRC, sRGB before IDAT, original orientation descriptive only, sidecar actual vs advertised levels. Handle sidecar failure explicitly.
-
-### Phase 5 — Batch and cancellation (2–3 h)
-Bounded workers, result collection, deterministic planning, context cancellation and cleanup, summary and exit status. Acceptance: mixed success/failure run continues, memory bounded by worker count, no image references retained in outcomes.
-
-### Phase 6 — Validation and release (1–2 h)
-Review code for simplicity and consistency, gofmt, build with CGO disabled and cross-compile. Run authorized manual fixtures and inspect PNG headers and decoded pixels. Verify dependency list and license obligations. Tag v1.0.0 only after decoder compatibility and acceptance. Total estimate 8–14 engineering hours excluding decoder implementation and fixture acquisition; 400–600 LOC is a rough target, not a hard limit, and robust publication/chunk handling may require more.
-
-## 14. Manual acceptance matrix
-
-No automated test cases or test files shall be created without explicit authorization. The following are manual acceptance scenarios and release gates, not permission to add automated tests. Use external inspection tooling only for development validation when authorized; never as a deployed dependency.
-
-| Scenario | Expected result |
-|---|---|
-| Single normal 16Base color PCD | Native oriented 3072×2048 or 2048×3072, 16-bit sRGB PNG |
-| Explicit 8-bit | IHDR depth 8; decoder samples unchanged |
-| Base/16 request | Native preview, no upscale |
-| Genuine 64Base with complete IPE | Native 6144×4096 or rotated, actual level logged |
-| Missing optional IPE in Auto | Internal native maximum, no false 64Base claim |
-| Corrupted higher level permissive | Valid lower output, explicit warning and actual level |
-| Same source strict | Error, no new final output |
-| Mixed-case disc directories/extensions | Files discovered, IPE resolution delegated to library |
-| OVERVIEW.PCD | Excluded from directory batch, explicit unsupported error if directly specified |
-| Two sources collide by case | Preflight rejects colliding jobs, no silent replacement |
-| Existing PNG or requested sidecar | Skip without overwrite, unchanged existing file |
-| Overwrite enabled | Complete replacement or explicit failure with existing file protected where supported |
-| Unwritable output directory / disk full | Error, no success claim, clean temp files where possible |
-| Invalid PCD among good files | Other files converted; final exit 1 |
-| Cancellation | Stop scheduling, clean up incomplete jobs, exit 130 |
-| Dry run | No output or directory creation |
-| Info mode | Header metadata only, advertised level distinguished from actual |
-| PNG metadata | Correct CRCs, sRGB intent, UTF-8 iTXt, no conflicting ICC profile |
-| PNG pixel validation | Decode output with standard image/png; compare RGB samples to decoder result for both depths |
-| JSON sidecar | Correct schema, missing dates absent, warnings and actual geometry |
-| 1 vs 2 workers | Same decoded sample values and metadata; completion order may differ |
-| CGO disabled / cross-platform | Independent executable builds without C compiler or native libraries |
-
-Use actual PCD and professional IPE fixtures, including corrupted copies, only with permission. Compare source checksums before and after conversion on representative media. See the [README validation record](../README.md#validation) for completed checks and the [open points](pcdgopng_open_points.md) for remaining acceptance cases.
-
-## 15. Codex instructions and definition of done
-
-Implement phases in order; do not modify decoder internals from this repository. If public API mismatch occurs, report dependency issue and resolve contract explicitly rather than copy format logic into CLI. Follow idiomatic Go, minimize LOC and unnecessary helper functions, avoid large monolithic functions, use concrete types, wrap errors with context and keep ownership obvious. No reflection, unsafe, CGO, external executables, unnecessary dependencies, unrequested tests or unrelated re-engineering. Run gofmt and `go build ./...`; verify CGO-disabled builds for target platforms. Document commands and actual outcomes, not invented benchmark results.
-
-Done means: two independently versionable repositories; CLI uses only public decoder API and standard library; lossless 8/16-bit PNG with correct sRGB marker; mounted-disc and individual-file operation; reliable output handling; meaningful warnings; source untouched; documentation, GPL compliance and actual manual acceptance evidence. The default 16-bit archive workflow does not replace retaining original Photo CD files, including professional IPE companions.
+See the [README validation record](../README.md#validation) for completed checks.

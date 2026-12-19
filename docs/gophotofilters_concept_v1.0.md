@@ -1,5 +1,11 @@
 # gophotofilters — Pure-Go photographic restoration filters
 
+> **Reference only — outside the scope of batch conversion**
+>
+> This specification covers the independent filter library used for retouching
+> individual images in the Photo Editor. Its requirements do not apply to
+> pcdgopng batch conversion.
+
 Version 1.0 | English implementation specification for Codex | Stage 1: headless library
 
 ## 1. Objective and scope
