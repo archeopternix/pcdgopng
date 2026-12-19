@@ -3,13 +3,21 @@
 package main
 
 import (
+	"bytes"
 	"context"
+	_ "embed"
+	"image/png"
+	"log"
+	"net/url"
 	"os"
+	"path/filepath"
 	"runtime"
+	"strings"
 	"time"
 
 	yui "github.com/archeopternix/goyui"
 	"github.com/gogpu/gogpu"
+	"github.com/gogpu/gpucontext"
 	"github.com/gogpu/ui/app"
 	"github.com/gogpu/ui/core/datatable"
 	"github.com/gogpu/ui/core/scrollview"
@@ -27,14 +35,71 @@ type desktopWindow struct {
 	ui      *app.App
 	updates chan func()
 	root    widget.Widget
+	keys    *wizardKeys
+}
+
+//go:embed icons/256.png
+var iconPNG []byte
+
+type wizardKeys struct {
+	gpucontext.EventSource
+	handle func(gpucontext.Key) bool
+}
+
+func (k *wizardKeys) OnKeyPress(next func(gpucontext.KeyEvent)) {
+	k.EventSource.OnKeyPress(func(e gpucontext.KeyEvent) {
+		if k.handle == nil || e.Mods != 0 || !k.handle(e.Key) {
+			next(e)
+		}
+	})
+}
+
+func (a *wizard) key(key gpucontext.Key) bool {
+	win := a.window.ui.Window()
+	if a.editor != nil || win.HasOverlays() {
+		return false
+	}
+	switch key {
+	case gpucontext.KeyEscape:
+		if a.stage == configure {
+			a.show(addFiles)
+		} else {
+			a.exit()
+		}
+	case gpucontext.KeyEnter:
+		if win.Context().FocusedWidget() != nil {
+			return false
+		}
+		if a.canAdvance.Get() {
+			a.primary()
+		}
+	case gpucontext.KeyDelete:
+		if a.stage != addFiles {
+			return false
+		}
+		a.remove(a.selected.Get())
+	case gpucontext.KeyF2:
+		if a.stage != addFiles {
+			return false
+		}
+		a.openEditor(a.selected.Get())
+	default:
+		return false
+	}
+	return true
 }
 
 func newDesktopWindow() *desktopWindow {
+	icon, err := png.Decode(bytes.NewReader(iconPNG))
+	if err != nil {
+		log.Fatal(err)
+	}
 	host := gogpu.NewApp(gogpu.DefaultConfig().WithTitle("PCD to PNG Converter").
-		WithSize(820, 560).WithMinSize(650, 460))
+		WithSize(820, 590).WithMinSize(640, 480).WithIcon(icon))
+	keys := &wizardKeys{EventSource: host.EventSource()}
 	ui := app.New(app.WithWindowProvider(host), app.WithPlatformProvider(host),
-		app.WithEventSource(host.EventSource()), app.WithTheme(fluent.NewTheme().AsTheme()))
-	window := &desktopWindow{host: host, ui: ui, updates: make(chan func(), 128)}
+		app.WithEventSource(keys), app.WithTheme(fluent.NewTheme().AsTheme()))
+	window := &desktopWindow{keys: keys, host: host, ui: ui, updates: make(chan func(), 128)}
 	host.OnUpdate(func(float64) {
 		for range cap(window.updates) {
 			select {
@@ -57,17 +122,16 @@ func (w *desktopWindow) post(ctx context.Context, update func()) {
 	}
 }
 
-func (w *desktopWindow) run(content yui.Component, closeGuard func() bool, drops *dropTarget) error {
-	root, err := nativeWidget(content)
-	if err != nil {
-		return err
-	}
-	w.root = root
-	w.ui.SetRoot(root)
+func (w *desktopWindow) run(closeGuard func() bool, drops *dropTarget) error {
+
 	w.host.OnSurfaceAvailable(func() {
 		w.host.PrimaryWindow().SetOnClose(closeGuard)
+		setWindowIcon()
 		// Install after desktop.Run sets its default drop handler.
 		w.host.OnDragDrop(drops.drop)
+		w.host.OnDragEnter(func(_ []string, x, y float64) { drops.move(x, y) })
+		w.host.OnDragMove(drops.move)
+		w.host.OnDragLeave(drops.leave)
 	})
 	return desktop.Run(w.host, w.ui)
 }
@@ -76,12 +140,12 @@ func (w *desktopWindow) run(content yui.Component, closeGuard func() bool, drops
 // selecting a row. Detect a second press on that same row using its hit testing.
 type activatingTable struct {
 	*datatable.Widget
-	selected     yui.Value[int]
-	activate     func(int)
-	lastTime     time.Time
-	lastRow      int
-	lastPosition geometry.Point
-	lastOffset   float32
+	selected         yui.Value[int]
+	activate, remove func(int)
+	lastTime         time.Time
+	lastRow          int
+	lastPosition     geometry.Point
+	lastOffset       float32
 }
 
 func (t *activatingTable) Event(ctx widget.Context, e event.Event) bool {
@@ -98,6 +162,11 @@ func (t *activatingTable) Event(ctx widget.Context, e event.Event) bool {
 		(!handled && mouse.MouseType != event.MouseDoubleClick) {
 		t.lastTime = time.Time{}
 		return handled
+	}
+	if mouse.GlobalPosition.X >= t.ScreenBounds().Max.X-removeWidth {
+		t.lastTime = time.Time{}
+		t.remove(row)
+		return true
 	}
 	now := time.Now()
 	_, offset := scroll.ScrollOffset()
@@ -116,19 +185,21 @@ func nativeWidget(content yui.Component) (widget.Widget, error) {
 	if err != nil {
 		return nil, err
 	}
-	return node.Native(yui.Fluent)
+	return node.Native(yui.System)
 }
 
 type dropTarget struct {
 	queue, destination widget.Widget
 	scale              func() float64
 	enabled            func() bool
-	add, setOutput     func(string)
+	add                func([]string)
+	setOutput          func(string)
+	highlight          *yui.Region
 }
 
-func (d *dropTarget) drop(paths []string, x, y float64) {
-	if len(paths) != 1 || !d.enabled() {
-		return
+func (d *dropTarget) hit(target widget.Widget, x, y float64) bool {
+	if target == nil || !d.enabled() {
+		return false
 	}
 	// Cocoa and Wayland report logical coordinates. Win32 and X11 report pixels.
 	if runtime.GOOS == "windows" || (runtime.GOOS == "linux" && os.Getenv("WAYLAND_DISPLAY") == "") {
@@ -136,13 +207,42 @@ func (d *dropTarget) drop(paths []string, x, y float64) {
 		x, y = x/scale, y/scale
 	}
 	point := geometry.Pt(float32(x), float32(y))
-	for _, target := range []struct {
-		widget widget.Widget
-		apply  func(string)
-	}{{d.destination, d.setOutput}, {d.queue, d.add}} {
-		if bounds, ok := target.widget.(interface{ ScreenBounds() geometry.Rect }); ok && bounds.ScreenBounds().Contains(point) {
-			target.apply(paths[0])
-			return
+	bounds, ok := target.(interface{ ScreenBounds() geometry.Rect })
+	return ok && bounds.ScreenBounds().Contains(point)
+}
+
+func (d *dropTarget) move(x, y float64) {
+	if d.highlight != nil {
+		d.highlight.SetVisible(d.hit(d.queue, x, y))
+	}
+}
+func (d *dropTarget) leave() {
+	if d.highlight != nil {
+		d.highlight.SetVisible(false)
+	}
+}
+
+func (d *dropTarget) drop(paths []string, x, y float64) {
+	d.leave()
+	if len(paths) == 0 {
+		return
+	}
+	for i, path := range paths {
+		if strings.HasPrefix(path, "file://") {
+			if u, err := url.Parse(path); err == nil {
+				path = u.Path
+				if u.Host != "" && u.Host != "localhost" {
+					path = "//" + u.Host + path
+				} else if runtime.GOOS == "windows" {
+					path = strings.TrimPrefix(path, "/")
+				}
+				paths[i] = filepath.FromSlash(path)
+			}
 		}
+	}
+	if d.hit(d.queue, x, y) {
+		d.add(paths)
+	} else if len(paths) == 1 && d.hit(d.destination, x, y) {
+		d.setOutput(paths[0])
 	}
 }

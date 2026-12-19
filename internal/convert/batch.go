@@ -5,9 +5,10 @@ package convert
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"path/filepath"
-	"sync"
+	"strings"
 
 	"github.com/archeopternix/pcd_decode_go"
 )
@@ -20,6 +21,47 @@ type Options struct {
 	Workers                     int
 	Metadata, Strict, Overwrite bool
 	Compression                 string
+}
+
+// DefaultOptions returns the initial settings for both front ends.
+func DefaultOptions() Options {
+	return Options{Resolution: pcd.Auto, Depth: pcd.Depth16, Workers: 2, Compression: "default"}
+}
+
+// Validate checks conversion settings independently of the destination.
+func (o Options) Validate() error {
+	if o.Resolution > pcd.SixtyFourBase {
+		return fmt.Errorf("invalid resolution %v", o.Resolution)
+	}
+	if o.Depth != pcd.Depth8 && o.Depth != pcd.Depth16 {
+		return fmt.Errorf("invalid depth %d: use 8 or 16", o.Depth)
+	}
+	if o.Workers < 1 || o.Workers > 32 {
+		return errors.New("workers must be between 1 and 32")
+	}
+	switch o.Compression {
+	case "default", "fast", "best", "none":
+		return nil
+	default:
+		return fmt.Errorf("invalid compression %q", o.Compression)
+	}
+}
+
+// WritableDestination checks an existing directory using the same temporary
+// file operation as conversion. Dry runs use ResolveDestination alone.
+func WritableDestination(path string) (string, error) {
+	if strings.TrimSpace(path) == "" {
+		return "", errors.New("choose a destination directory")
+	}
+	root, err := ResolveDestination(path)
+	if err != nil {
+		return "", err
+	}
+	f, err := createTemp(root)
+	if err != nil {
+		return "", err
+	}
+	return root, removeTemp(f)
 }
 
 // Summary counts outcomes. Degraded is included in Converted.
@@ -45,42 +87,45 @@ func Process(ctx context.Context, jobs []PlanItem, opts Options, report func(Ite
 	return ProcessWithStart(ctx, jobs, opts, nil, report)
 }
 
-// ProcessWithStart also calls started from each worker before processing an item.
+// ProcessWithStart reports starts and results serially. Cancellation stops
+// dispatch while files already assigned to workers finish normally.
 func ProcessWithStart(ctx context.Context, jobs []PlanItem, opts Options, started func(PlanItem), report func(ItemResult, Summary)) Summary {
 	work := make(chan PlanItem)
-	workers := min(max(1, opts.Workers), len(jobs))
-	results := make(chan ItemResult, workers)
-	var wg sync.WaitGroup
-	for range workers {
-		wg.Go(func() {
+	defer close(work)
+	results := make(chan ItemResult)
+	activeCtx := context.WithoutCancel(ctx)
+	for range min(max(1, opts.Workers), len(jobs)) {
+		go func() {
 			for item := range work {
-				if started != nil && ctx.Err() == nil {
-					started(item)
-				}
-				results <- convertJob(ctx, item, opts)
+				results <- convertJob(activeCtx, item, opts)
 			}
-		})
+		}()
 	}
-	go func() {
-		defer close(work)
-		for _, item := range jobs {
-			if ctx.Err() != nil {
-				return
-			}
-			select {
-			case work <- item:
-			case <-ctx.Done():
-				return
-			}
-		}
-	}()
-	go func() {
-		wg.Wait()
-		close(results)
-	}()
-
 	summary := Summary{NotStarted: len(jobs)}
-	for result := range results {
+	active := 0
+	for len(jobs) > 0 || active > 0 {
+		var send chan PlanItem
+		var next PlanItem
+		var stop <-chan struct{}
+		if len(jobs) > 0 && ctx.Err() == nil {
+			send, next, stop = work, jobs[0], ctx.Done()
+		} else if active == 0 {
+			break
+		}
+		var result ItemResult
+		select {
+		case <-stop:
+			continue
+		case send <- next:
+			jobs = jobs[1:]
+			active++
+			if started != nil {
+				started(next)
+			}
+			continue
+		case result = <-results:
+			active--
+		}
 		summary.NotStarted--
 		switch result.Status {
 		case Converted:

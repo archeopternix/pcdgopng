@@ -79,26 +79,21 @@ omit `.exe`.
 
 ## Desktop usage
 
-Drop one `.PCD` file, folder, or mounted Photo CD onto the file list. For a
-folder or disc, the app adds each convertible image it discovers. You can also
-use **Add file** beside **Config** to open the file picker. On Linux, the
-picker uses a desktop portal, Zenity, or KDialog.
+1. **Add Files** — Drop files, folders or mounted Photo CDs onto the table,
+   or use **Add file** and **Add folder**. Duplicate paths are ignored.
+   Click × or press Delete to remove a row from the list. Choose **Next**.
+2. **Configure** — The destination follows the first file's folder until you
+   edit it, drop a folder onto the field or use **Choose…**. Select a writable
+   folder for read-only media. Set resolution, bit depth, workers, compression,
+   JSON metadata, overwrite and strict resolution. **Convert** processes
+   the entire list. The app remembers the seven options between sessions.
+3. **Progress** — Select a row for details. **Cancel** lets active files finish
+   and leaves remaining files unstarted. **Exit** asks before stopping active
+   work. After cancellation or errors, **Back** preserves the files and
+   settings for another attempt. Existing outputs are skipped unless overwrite
+   is enabled. After success, **NEW** clears the list.
 
-The destination defaults to the first queued file’s directory and follows
-the first remaining file after a removal. To set a fixed destination, edit
-**Destination directory**, drop a folder onto the field, or use
-**Choose Destination**. For a read-only Photo CD, select a writable directory
-before converting.
-
-Open **Config** to set resolution, bit depth, workers, compression, and other
-conversion options. **Convert** processes the entire queue when no row is
-selected. With a selection, it asks whether to convert that file or the entire
-queue. Rows show `-`, `running`, `ok`, or `failed`. The bottom status bar
-shows the selected file’s full path and details. **Delete** removes the
-selected entry from the queue only. **Exit** asks for confirmation during
-active work and closes the window after cancellation and cleanup.
-
-Double-click a queued PCD image to open the **Photo Editor**. Use **Add filter**
+Double-click a queued PCD image or select it and press F2 to open the **Photo Editor**. Use **Add filter**
 to build the filter list on the right. Select a filter to adjust its settings
 below the **Original** and **Preview** panes. Use **Up**, **Down**, and
 **Remove** to manage the list, or clear **Enabled** to bypass a filter.
@@ -113,7 +108,7 @@ Older presets load their enabled filters into the list and retain settings
 for filters you may add later. Open another PCD image and choose
 **Load preset** to replace its current filter draft and refresh the preview.
 The same file can be reused across sessions and images. Each image still
-uses the export settings chosen in **Config** and requires its own
+uses the export settings chosen in **Configure** and requires its own
 full-resolution review.
 
 Select **Review full resolution** to see the result at the configured export
@@ -121,7 +116,7 @@ resolution and bit depth. **Save PNG** writes the reviewed image to the
 configured destination and uses the existing metadata and overwrite settings.
 Geometry filters can produce a PNG with transparency. **Cancel** discards the
 draft. To replace an existing PNG, enable **Overwrite existing files** in
-**Config** before opening the editor.
+**Configure** before opening the editor.
 
 For large 64Base images, memory use can be substantial. `-workers 1` reduces
 peak memory and may suit optical drives better than the default of two workers.

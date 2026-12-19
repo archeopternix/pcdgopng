@@ -137,20 +137,20 @@ func run(args []string, stdout, stderr io.Writer) int {
 }
 
 func parseFlags(args []string, stderr io.Writer) (config, string, error) {
-	var cfg config
+	cfg := config{Options: convert.DefaultOptions()}
 	fs := flag.NewFlagSet("pcdgopng", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	fs.StringVar(&cfg.Destination, "o", "", "destination directory")
-	resolution := fs.String("resolution", "auto", "auto, base/16, base/4, base, 4base, 16base, or 64base")
-	depth := fs.Int("depth", 16, "PNG bit depth: 8 or 16")
-	fs.IntVar(&cfg.Workers, "workers", 2, "parallel workers (1-32)")
-	fs.BoolVar(&cfg.Metadata, "metadata", false, "write a JSON metadata sidecar")
+	resolution := fs.String("resolution", strings.ToLower(cfg.Resolution.String()), "auto, base/16, base/4, base, 4base, 16base, or 64base")
+	depth := fs.Int("depth", int(cfg.Depth), "PNG bit depth: 8 or 16")
+	fs.IntVar(&cfg.Workers, "workers", cfg.Workers, "parallel workers (1-32)")
+	fs.BoolVar(&cfg.Metadata, "metadata", cfg.Metadata, "write a JSON metadata sidecar")
 	fs.BoolVar(&cfg.info, "info", false, "show header metadata without decoding pixels")
-	fs.BoolVar(&cfg.Strict, "strict", false, "fail instead of using incomplete/fallback data")
-	fs.BoolVar(&cfg.Overwrite, "overwrite", false, "replace existing destination files")
+	fs.BoolVar(&cfg.Strict, "strict", cfg.Strict, "fail instead of using incomplete/fallback data")
+	fs.BoolVar(&cfg.Overwrite, "overwrite", cfg.Overwrite, "replace existing destination files")
 	fs.BoolVar(&cfg.dryRun, "dry-run", false, "show planned paths without decoding or writing")
 	fs.BoolVar(&cfg.verbose, "verbose", false, "show full paths and batch details")
-	fs.StringVar(&cfg.Compression, "compression", "default", "PNG compression: default, fast, best, or none")
+	fs.StringVar(&cfg.Compression, "compression", cfg.Compression, "PNG compression: default, fast, best, or none")
 	fs.BoolVar(&cfg.showVersion, "version", false, "print version and exit")
 	fs.Usage = func() {
 		fs.SetOutput(stderr)
@@ -172,17 +172,12 @@ func parseFlags(args []string, stderr io.Writer) (config, string, error) {
 	if !ok {
 		return cfg, "", fmt.Errorf("invalid resolution %q", *resolution)
 	}
-	if *depth != 8 && *depth != 16 {
+	if int(pcd.BitDepth(*depth)) != *depth {
 		return cfg, "", fmt.Errorf("invalid depth %d: use 8 or 16", *depth)
 	}
 	cfg.Depth = pcd.BitDepth(*depth)
-	if cfg.Workers < 1 || cfg.Workers > 32 {
-		return cfg, "", errors.New("workers must be between 1 and 32")
-	}
-	switch cfg.Compression {
-	case "default", "fast", "best", "none":
-	default:
-		return cfg, "", fmt.Errorf("invalid compression %q", cfg.Compression)
+	if err := cfg.Options.Validate(); err != nil {
+		return cfg, "", err
 	}
 	if cfg.showVersion {
 		if fs.NArg() != 0 || cfg.info || cfg.dryRun {
