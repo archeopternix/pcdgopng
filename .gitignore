@@ -36,4 +36,5 @@ go.work.sum
 
 .build/
 .stage2-modcache/
+.scripts/
 

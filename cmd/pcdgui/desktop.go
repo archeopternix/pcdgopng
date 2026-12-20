@@ -13,7 +13,6 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
-	"time"
 
 	yui "github.com/archeopternix/goyui"
 	"github.com/gogpu/gogpu"
@@ -24,6 +23,7 @@ import (
 	"github.com/gogpu/ui/desktop"
 	"github.com/gogpu/ui/event"
 	"github.com/gogpu/ui/geometry"
+	"github.com/gogpu/ui/primitives"
 	"github.com/gogpu/ui/theme/fluent"
 	"github.com/gogpu/ui/widget"
 )
@@ -35,18 +35,31 @@ type desktopWindow struct {
 	ui      *app.App
 	updates chan func()
 	root    widget.Widget
-	keys    *wizardKeys
+	events  *wizardEvents
+	styles  *yui.App
 }
+
+const wizardAccent = 0x60cdff
 
 //go:embed icons/256.png
 var iconPNG []byte
 
-type wizardKeys struct {
+type wizardEvents struct {
 	gpucontext.EventSource
 	handle func(gpucontext.Key) bool
+	hover  func(geometry.Point)
 }
 
-func (k *wizardKeys) OnKeyPress(next func(gpucontext.KeyEvent)) {
+func (k *wizardEvents) OnMouseMove(next func(float64, float64)) {
+	k.EventSource.OnMouseMove(func(x, y float64) {
+		next(x, y)
+		if k.hover != nil {
+			k.hover(geometry.Pt(float32(x), float32(y)))
+		}
+	})
+}
+
+func (k *wizardEvents) OnKeyPress(next func(gpucontext.KeyEvent)) {
 	k.EventSource.OnKeyPress(func(e gpucontext.KeyEvent) {
 		if k.handle == nil || e.Mods != 0 || !k.handle(e.Key) {
 			next(e)
@@ -56,7 +69,7 @@ func (k *wizardKeys) OnKeyPress(next func(gpucontext.KeyEvent)) {
 
 func (a *wizard) key(key gpucontext.Key) bool {
 	win := a.window.ui.Window()
-	if a.editor != nil || win.HasOverlays() {
+	if win.HasOverlays() {
 		return false
 	}
 	switch key {
@@ -78,11 +91,6 @@ func (a *wizard) key(key gpucontext.Key) bool {
 			return false
 		}
 		a.remove(a.selected.Get())
-	case gpucontext.KeyF2:
-		if a.stage != addFiles {
-			return false
-		}
-		a.openEditor(a.selected.Get())
 	default:
 		return false
 	}
@@ -96,10 +104,14 @@ func newDesktopWindow() *desktopWindow {
 	}
 	host := gogpu.NewApp(gogpu.DefaultConfig().WithTitle("PCD to PNG Converter").
 		WithSize(820, 590).WithMinSize(640, 480).WithIcon(icon))
-	keys := &wizardKeys{EventSource: host.EventSource()}
+	events := &wizardEvents{EventSource: host.EventSource()}
 	ui := app.New(app.WithWindowProvider(host), app.WithPlatformProvider(host),
-		app.WithEventSource(keys), app.WithTheme(fluent.NewTheme().AsTheme()))
-	window := &desktopWindow{keys: keys, host: host, ui: ui, updates: make(chan func(), 128)}
+		app.WithEventSource(events), app.WithTheme(fluent.NewDarkTheme(fluent.WithAccentColor(widget.Hex(wizardAccent))).AsTheme()))
+	styles := yui.New()
+	if err := styles.UseTheme(yui.Windows11, true, wizardAccent); err != nil {
+		log.Fatal(err)
+	}
+	window := &desktopWindow{styles: styles, events: events, host: host, ui: ui, updates: make(chan func(), 128)}
 	host.OnUpdate(func(float64) {
 		for range cap(window.updates) {
 			select {
@@ -123,10 +135,9 @@ func (w *desktopWindow) post(ctx context.Context, update func()) {
 }
 
 func (w *desktopWindow) run(closeGuard func() bool, drops *dropTarget) error {
-
 	w.host.OnSurfaceAvailable(func() {
 		w.host.PrimaryWindow().SetOnClose(closeGuard)
-		setWindowIcon()
+		styleWindow()
 		// Install after desktop.Run sets its default drop handler.
 		w.host.OnDragDrop(drops.drop)
 		w.host.OnDragEnter(func(_ []string, x, y float64) { drops.move(x, y) })
@@ -136,19 +147,13 @@ func (w *desktopWindow) run(closeGuard func() bool, drops *dropTarget) error {
 	return desktop.Run(w.host, w.ui)
 }
 
-// The pinned backend sends mouse presses and the table consumes them after
-// selecting a row. Detect a second press on that same row using its hit testing.
-type activatingTable struct {
+type queueTable struct {
 	*datatable.Widget
-	selected         yui.Value[int]
-	activate, remove func(int)
-	lastTime         time.Time
-	lastRow          int
-	lastPosition     geometry.Point
-	lastOffset       float32
+	selected yui.Value[int]
+	remove   func(int)
 }
 
-func (t *activatingTable) Event(ctx widget.Context, e event.Event) bool {
+func (t *queueTable) Event(ctx widget.Context, e event.Event) bool {
 	handled := t.Widget.Event(ctx, e)
 	mouse, ok := e.(*event.MouseEvent)
 	if !ok || (mouse.MouseType != event.MousePress && mouse.MouseType != event.MouseDoubleClick) {
@@ -160,32 +165,24 @@ func (t *activatingTable) Event(ctx widget.Context, e event.Event) bool {
 	row := t.selected.Get()
 	if mouse.Button != event.ButtonLeft || !bounds.Contains(mouse.GlobalPosition) || row < 0 ||
 		(!handled && mouse.MouseType != event.MouseDoubleClick) {
-		t.lastTime = time.Time{}
 		return handled
 	}
 	if mouse.GlobalPosition.X >= t.ScreenBounds().Max.X-removeWidth {
-		t.lastTime = time.Time{}
 		t.remove(row)
 		return true
 	}
-	now := time.Now()
-	_, offset := scroll.ScrollOffset()
-	delta := mouse.GlobalPosition.Sub(t.lastPosition)
-	if row == t.lastRow && offset == t.lastOffset && now.Sub(t.lastTime) <= 500*time.Millisecond && delta.X*delta.X+delta.Y*delta.Y <= 25 {
-		t.lastTime = time.Time{}
-		t.activate(row)
-		return true
-	}
-	t.lastTime, t.lastRow, t.lastPosition, t.lastOffset = now, row, mouse.GlobalPosition, offset
 	return handled
 }
 
-func nativeWidget(content yui.Component) (widget.Widget, error) {
-	node, err := content.Build()
-	if err != nil {
-		return nil, err
-	}
-	return node.Native(yui.System)
+// Node.Native only accepts a theme profile. Build through SetContent so
+// controls inherit dark mode, then mount them only on the drop-aware host.
+func (w *desktopWindow) nativeWidget(content yui.Component) (widget.Widget, error) {
+	var root widget.Widget
+	err := w.styles.SetContent(yui.WrapNative(content, func(child widget.Widget) widget.Widget {
+		root = child
+		return primitives.Text("")
+	}))
+	return root, err
 }
 
 type dropTarget struct {

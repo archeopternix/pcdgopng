@@ -1,0 +1,25 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+jobs:
+  release:
+    permissions:
+      contents: write
+    uses: archeopternix/go-build-workflows/.github/workflows/go-release.yml@6a0af0775d88a2efe1987d2d96d4a857033d65ad
+    with:
+      main-package: ./cmd/pcdgui
+      binary-name: pcdgui
+      targets: linux/amd64 linux/arm64 windows/amd64
+      ldflags: "-s -w"
+      windows-gui: true
+      linux-desktop-name: PCD to PNG Converter
+      linux-desktop-icon: cmd/pcdgui/icons/256.png
+      linux-desktop-categories: "Graphics;Photography;"
+      goyui-close-veto: true
+
+      # Remove both lines for a GUI-only release.
+      second-main-package: ./cmd/cli
+      second-binary-name: pcdgopng

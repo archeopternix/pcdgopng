@@ -14,7 +14,6 @@ import (
 
 	yui "github.com/archeopternix/goyui"
 	"github.com/archeopternix/pcdgopng/internal/convert"
-	"github.com/archeopternix/pcdgopng/photoeditor"
 	"github.com/gogpu/gogpu"
 	"github.com/gogpu/ui/core/datatable"
 	"github.com/gogpu/ui/widget"
@@ -36,9 +35,9 @@ func (a *wizard) filesPage() yui.Component {
 	addFolder := func() {
 		a.pick(gogpu.FileDialogOptions{Title: "Add folder", Directory: true}, func(paths []string) { a.add(paths, "Folder") })
 	}
-	table := yui.DataTable("Files to convert", []yui.TableColumn{
-		{ID: "file", Title: "File"}, {ID: "size", Title: "Size", Width: 110}, {ID: "source", Title: "Source", Width: 108}, {ID: "remove", Title: "Remove", Width: removeWidth},
-	}, a.count, a.selected, func(i int, col string) string {
+	table := a.fileTable("Files to convert", []datatable.Column{
+		{Key: "file", Title: "File"}, {Key: "size", Title: "Size", Width: 110}, {Key: "source", Title: "Source", Width: 108}, {Key: "remove", Title: "Remove", Width: removeWidth},
+	}, func(i int, col string) string {
 		if i < 0 || i >= len(a.rows) {
 			return ""
 		}
@@ -52,18 +51,20 @@ func (a *wizard) filesPage() yui.Component {
 			return "    ×"
 		}
 		return filepath.Base(row.source)
-	}, nil, nil)
+	}, false)
 	grid := yui.WrapNative(table, func(w widget.Widget) widget.Widget {
-		a.drops.queue = &activatingTable{Widget: w.(*datatable.Widget), selected: a.selected, activate: a.openEditor, remove: a.remove}
+		a.drops.queue = &queueTable{Widget: w.(*datatable.Widget), selected: a.selected, remove: a.remove}
 		return a.drops.queue
 	})
-	a.placeholder = yui.NewRegion(yui.Box(yui.BoxStyle{Surface: yui.Raised, Width: 322, PaddingX: 12, PaddingY: 16, Radius: 6}, yui.Text("Drop PCD files, folders, or a mounted Photo CD").Muted()))
-	a.placeholder.SetVisible(len(a.rows) == 0)
+	buttons := yui.Row().Gap(8).Children(yui.Button("Add file").EnabledWhen(a.ready).OnClick(addFile), yui.Button("Add folder").EnabledWhen(a.ready).OnClick(addFolder))
 	a.drops.highlight = yui.NewRegion(yui.Box(yui.BoxStyle{Surface: yui.AccentTint, PaddingX: 32, PaddingY: 20, Radius: 8, Border: true}, yui.Text("Release to add files").Bold()))
 	a.drops.leave()
-	return yui.Column().Gap(8).Children(
-		yui.Row().Gap(8).Children(yui.Button("Add file").EnabledWhen(a.ready).OnClick(addFile), yui.Button("Add folder").EnabledWhen(a.ready).OnClick(addFolder)),
-		yui.Expanded(yui.Stack(yui.Center, grid, a.placeholder, a.drops.highlight)), a.detailLine())
+	if len(a.rows) == 0 {
+		prompt := yui.Box(yui.BoxStyle{Align: yui.Center, Gap: 14},
+			yui.Box(yui.BoxStyle{Width: 310}, yui.Text("Drop PCD files, folders, or a mounted Photo CD").Muted()), buttons)
+		return yui.Stack(yui.Center, grid, prompt, a.drops.highlight)
+	}
+	return yui.Column().Gap(8).Children(buttons, yui.Expanded(yui.Stack(yui.Center, grid, a.drops.highlight)), a.detailLine())
 }
 
 func fileCount(n int) string {
@@ -83,9 +84,6 @@ func fileSize(n int64) string {
 func (a *wizard) refreshFiles() {
 	a.count.Set(len(a.rows))
 	a.canAdvance.Set(len(a.rows) > 0)
-	if a.placeholder != nil {
-		a.placeholder.SetVisible(len(a.rows) == 0)
-	}
 	if !a.chosen {
 		path := ""
 		if len(a.rows) > 0 {
@@ -160,8 +158,13 @@ func (a *wizard) add(paths []string, origin string) {
 			}
 		}
 		return func() {
+			first := len(a.rows) == 0 && len(added) > 0
 			a.rows = append(a.rows, added...)
-			a.refreshFiles()
+			if first {
+				a.show(addFiles)
+			} else {
+				a.refreshFiles()
+			}
 			if skipped+unreadable+duplicates > 0 {
 				message := fmt.Sprintf("%d added", len(added))
 				if skipped > 0 {
@@ -187,6 +190,10 @@ func (a *wizard) remove(i int) {
 	}
 	a.selected.Set(-1)
 	a.rows = slices.Delete(a.rows, i, i+1)
+	if len(a.rows) == 0 {
+		a.show(addFiles)
+		return
+	}
 	a.refreshFiles()
 }
 
@@ -204,45 +211,6 @@ func (a *wizard) showDetail(i int) {
 
 func (a *wizard) detailLine() yui.Component {
 	return yui.TextFunc(a.detail.Get, yui.Observe(a.detail)).MiddleEllipsis().Size(12)
-}
-
-func (a *wizard) openEditor(index int) {
-	if !a.ready.Get() || index < 0 || index >= len(a.rows) {
-		return
-	}
-	row := a.rows[index]
-	opts := a.options()
-	closeEditor := func() {
-		a.editor = nil
-		a.window.ui.SetRoot(a.window.root)
-		a.ready.Set(true)
-	}
-	next := photoeditor.New(a.ctx, photoeditor.Options{
-		Name: filepath.Base(row.source),
-		Load: func(workCtx context.Context, full bool) (photoeditor.Source, error) {
-			return loadEditorSource(workCtx, row, opts, full)
-		},
-		Post:       func(update func()) { a.window.post(a.ctx, update) },
-		OnCancel:   closeEditor,
-		LoadPreset: func() (string, []byte, error) { return a.window.loadPreset(a.ctx, filepath.Dir(row.source)) },
-		SavePreset: func(data []byte) (string, error) { return a.window.savePreset(a.ctx, filepath.Dir(row.source), data) },
-		OnSaved: func(message string) {
-			closeEditor()
-			a.rows[index].detail = message
-			a.showDetail(index)
-			a.status.Set("Saved edited PNG")
-		},
-	})
-	root, err := nativeWidget(next.Component())
-	if err != nil {
-		a.status.Set(err.Error())
-		return
-	}
-	a.editor = next
-	a.ready.Set(false)
-
-	a.window.ui.SetRoot(root)
-	a.editor.Open()
 }
 
 func pathKey(path string) string {

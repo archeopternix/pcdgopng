@@ -12,7 +12,7 @@ import (
 
 // GoGPU does not apply WithIcon to Win32 windows. Use the same icon group
 // as Explorer, selecting the system's small and large icon sizes.
-func setWindowIcon() {
+func styleWindow() {
 	var module windows.Handle
 	if err := windows.GetModuleHandleEx(windows.GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, nil, &module); err != nil {
 		log.Print(err)
@@ -35,6 +35,9 @@ func setWindowIcon() {
 			break
 		}
 	}
+	// Older Windows versions may leave the title bar in the system theme.
+	dark := int32(1)
+	_ = windows.DwmSetWindowAttribute(windows.HWND(hwnd), windows.DWMWA_USE_IMMERSIVE_DARK_MODE, unsafe.Pointer(&dark), uint32(unsafe.Sizeof(dark)))
 	const (
 		wmSetIcon      = 0x80
 		imageIcon      = 1

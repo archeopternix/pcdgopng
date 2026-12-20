@@ -12,10 +12,10 @@ import (
 	"sync"
 
 	yui "github.com/archeopternix/goyui"
-	"github.com/archeopternix/pcdgopng/photoeditor"
 	"github.com/gogpu/gogpu"
 	"github.com/gogpu/ui/core/dialog"
 	"github.com/gogpu/ui/primitives"
+	"github.com/gogpu/ui/theme/material3"
 )
 
 func main() {
@@ -33,21 +33,19 @@ const (
 )
 
 type wizard struct {
-	ctx               context.Context
-	work              sync.WaitGroup
-	window            *desktopWindow
-	editor            *photoeditor.PhotoEditor
-	drops             dropTarget
-	stage             stage
-	placeholder       *yui.Region
-	rows              []queueRow
-	settings          settings
-	destination       yui.Value[string]
-	chosen            bool
-	status, detail    yui.Value[string]
-	selected, count   yui.Value[int]
-	ready, canAdvance yui.Value[bool]
-	primary           func()
+	ctx                      context.Context
+	work                     sync.WaitGroup
+	window                   *desktopWindow
+	drops                    dropTarget
+	stage                    stage
+	rows                     []queueRow
+	settings                 settings
+	destination              yui.Value[string]
+	chosen                   bool
+	status, detail, helpText yui.Value[string]
+	selected, count          yui.Value[int]
+	ready, canAdvance        yui.Value[bool]
+	primary                  func()
 	batchView
 	cancelWork, cancelCheck       context.CancelFunc
 	exiting, confirming, stopping bool
@@ -71,13 +69,13 @@ func run() error {
 		dir = ""
 	}
 	a := &wizard{ctx: ctx, window: window, settings: loadSettings(dir),
-		destination: yui.NewValue(""), status: yui.NewValue(""), detail: yui.NewValue(""),
+		helpText: yui.NewValue(""), destination: yui.NewValue(""), status: yui.NewValue(""), detail: yui.NewValue(""),
 		selected: yui.NewValue(-1), count: yui.NewValue(0), ready: yui.NewValue(true), canAdvance: yui.NewValue(false)}
 	defer func() { cancel(); a.work.Wait() }()
 	a.drops = dropTarget{scale: window.host.ScaleFactor, enabled: func() bool { return a.ready.Get() && !window.ui.Window().HasOverlays() },
 		add: func(paths []string) { a.add(paths, "Dropped") }, setOutput: a.choose}
 	defer a.selected.SubscribeForever(a.showDetail)()
-	window.keys.handle = a.key
+	window.events.handle = a.key
 	a.show(addFiles)
 	if window.root == nil {
 		return errors.New(a.status.Get())
@@ -96,7 +94,8 @@ func (a *wizard) show(next stage) {
 	a.drops.queue = nil
 	a.drops.destination = nil
 	a.drops.highlight = nil
-	a.placeholder = nil
+	a.window.events.hover = nil
+	a.helpText.Set("")
 	a.canAdvance.Set(false)
 	var body, left, right yui.Component
 	switch next {
@@ -132,15 +131,21 @@ func (a *wizard) show(next stage) {
 		buttons = append(buttons, left)
 	}
 	buttons = append(buttons, yui.Expanded(yui.Text("")), right)
-	line := []yui.Component{yui.Expanded(yui.TextFunc(a.status.Get, yui.Observe(a.status)).MiddleEllipsis().Size(12).Muted())}
+	line := []yui.Component{yui.Expanded(yui.TextFunc(func() string {
+		if help := a.helpText.Get(); help != "" && a.canAdvance.Get() {
+			return help
+		}
+		return a.status.Get()
+	}, yui.Observe(a.status), yui.Observe(a.helpText), yui.Observe(a.canAdvance)).MiddleEllipsis().Size(12).Muted())}
 	if next == progress {
 		line = append(line, a.folderLink)
 	}
 	content := yui.Column().Padding(16).Gap(10).Children(
-		yui.Row().Gap(12).Children(steps...), yui.Expanded(body),
+		yui.Expanded(yui.Column().Gap(24).Children(
+			yui.Row().Gap(12).Children(steps...), yui.Expanded(body))),
 		yui.Row().Align(yui.Center).Gap(8).Children(line...),
 		yui.Row().Children(buttons...))
-	root, err := nativeWidget(content)
+	root, err := a.window.nativeWidget(content)
 	if err != nil {
 		a.status.Set(err.Error())
 		log.Print(err)
@@ -148,6 +153,10 @@ func (a *wizard) show(next stage) {
 	}
 	a.window.root = root
 	a.window.ui.SetRoot(root)
+}
+
+func section(title string, children ...yui.Component) yui.Component {
+	return yui.Box(yui.BoxStyle{Border: true, BorderColor: yui.RGB(0x484848), Radius: 8, PaddingX: 12, PaddingY: 12, Gap: 8, Align: yui.Stretch, Surface: yui.Raised}, append([]yui.Component{yui.Text(title).Bold()}, children...)...)
 }
 
 func (a *wizard) async(fn func(context.Context) func()) {
@@ -184,10 +193,6 @@ func (a *wizard) exit() {
 }
 
 func (a *wizard) closeGuard() bool {
-	if a.editor != nil && a.editor.Saving() {
-		a.editor.Cancel()
-		return false
-	}
 	if a.cancelWork == nil {
 		return true
 	}
@@ -204,7 +209,7 @@ func (a *wizard) confirmStop(exit bool) {
 		title, action = "Stop work and exit?", "Stop and exit"
 	}
 	a.confirming = true
-	dialog.New(dialog.Title(title), dialog.Content(primitives.Text("Active files will finish. Remaining files will not start.")),
+	dialog.New(dialog.PainterOpt(material3.DialogPainter{Theme: material3.NewDark(yui.RGB(wizardAccent))}), dialog.Title(title), dialog.Content(primitives.Text("Active files will finish. Remaining files will not start.")),
 		dialog.OnClose(func() { a.confirming = false }),
 		dialog.Actions(dialog.Action{Label: "Keep working", Default: true}, dialog.Action{Label: action, OnClick: func() {
 			a.exiting = exit

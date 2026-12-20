@@ -57,8 +57,8 @@ on mounted optical media.
 
 ## Build
 
-Go 1.27.3 or newer is required. The decoder, GoYUI, and go-photofilters
-revisions are pinned in the module files. Build the CLI directly with Go.
+Go 1.27.3 or newer is required. The decoder and GoYUI revisions are
+pinned in go.mod. Build the CLI directly with Go.
 
 ```powershell
 $env:CGO_ENABLED = "0"
@@ -79,6 +79,9 @@ omit `.exe`.
 
 ## Desktop usage
 
+The wizard uses a dark theme. Hover over a settings label or **(?)** for help
+in the status bar. Overall progress stays visible while you scroll the results.
+
 1. **Add Files** — Drop files, folders or mounted Photo CDs onto the table,
    or use **Add file** and **Add folder**. Duplicate paths are ignored.
    Click × or press Delete to remove a row from the list. Choose **Next**.
@@ -92,31 +95,6 @@ omit `.exe`.
    work. After cancellation or errors, **Back** preserves the files and
    settings for another attempt. Existing outputs are skipped unless overwrite
    is enabled. After success, **NEW** clears the list.
-
-Double-click a queued PCD image or select it and press F2 to open the **Photo Editor**. Use **Add filter**
-to build the filter list on the right. Select a filter to adjust its settings
-below the **Original** and **Preview** panes. Use **Up**, **Down**, and
-**Remove** to manage the list, or clear **Enabled** to bypass a filter.
-**Basic Adjustments** groups brightness, contrast, and color strength.
-The panes share zoom and pan. The live preview uses a smaller decode for
-high-resolution images.
-
-Select **Save preset** and choose a name and location for the JSON file.
-The preset file dialogs start in the open image's folder.
-Presets store list membership, order, enabled state, and filter settings.
-Older presets load their enabled filters into the list and retain settings
-for filters you may add later. Open another PCD image and choose
-**Load preset** to replace its current filter draft and refresh the preview.
-The same file can be reused across sessions and images. Each image still
-uses the export settings chosen in **Configure** and requires its own
-full-resolution review.
-
-Select **Review full resolution** to see the result at the configured export
-resolution and bit depth. **Save PNG** writes the reviewed image to the
-configured destination and uses the existing metadata and overwrite settings.
-Geometry filters can produce a PNG with transparency. **Cancel** discards the
-draft. To replace an existing PNG, enable **Overwrite existing files** in
-**Configure** before opening the editor.
 
 For large 64Base images, memory use can be substantial. `-workers 1` reduces
 peak memory and may suit optical drives better than the default of two workers.
@@ -161,5 +139,5 @@ the C++ reference, decoder, and desktop dependencies.
 
 When distributing either executable, include its complete corresponding source,
 build files, and applicable copyright and license notices. For the desktop
-app, include the photo editor module, its pinned filter and graphics
-dependencies, and the Windows patch when applicable.
+app, include the pinned graphics dependencies and the Windows patch when
+applicable.

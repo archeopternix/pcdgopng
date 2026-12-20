@@ -4,4 +4,4 @@
 
 package main
 
-func setWindowIcon() {}
+func styleWindow() {}

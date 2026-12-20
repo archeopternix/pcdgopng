@@ -28,13 +28,13 @@ type batchView struct {
 }
 
 func (a *wizard) progressPage() (yui.Component, yui.Component) {
-	a.batchView = batchView{amount: yui.NewValue(0.0), caption: yui.NewValue(fmt.Sprintf("0 / %s · 0%%", fileCount(len(a.rows)))),
+	a.batchView = batchView{amount: yui.NewValue(0.0), caption: yui.NewValue(fmt.Sprintf("0 / %s", fileCount(len(a.rows)))),
 		action: yui.NewValue("Cancel"), cancelEnabled: yui.NewValue(true),
 		folderLink: yui.NewRegion(yui.Button("Open folder").TextOnly().Small().OnClick(a.openFolder))}
 	a.folderLink.SetVisible(false)
-	table := yui.DataTable("Conversion progress", []yui.TableColumn{
-		{ID: "status", Title: "Status", Width: 122}, {ID: "file", Title: "File"}, {ID: "output", Title: "Output"}, {ID: "progress", Title: "Progress", Width: 108},
-	}, a.count, a.selected, func(i int, col string) string {
+	table := a.fileTable("Conversion progress", []datatable.Column{
+		{Key: "status", Title: "Status", Width: 122}, {Key: "file", Title: "File"}, {Key: "output", Title: "Output"}, {Key: "progress", Title: "Progress", Width: 108},
+	}, func(i int, col string) string {
 		if i < 0 || i >= len(a.rows) {
 			return ""
 		}
@@ -69,7 +69,7 @@ func (a *wizard) progressPage() (yui.Component, yui.Component) {
 			}
 		}
 		return "—"
-	}, nil, nil)
+	}, true)
 	grid := yui.WrapNative(table, func(w widget.Widget) widget.Widget { a.table = w.(*datatable.Widget); return w })
 	left := yui.Button("Cancel").BindText(a.action).EnabledWhen(a.cancelEnabled).OnClick(func() {
 		if a.cancelWork != nil {
@@ -84,7 +84,10 @@ func (a *wizard) progressPage() (yui.Component, yui.Component) {
 		a.chosen = false
 		a.show(addFiles)
 	})
-	return yui.Column().Gap(8).Children(yui.TextFunc(a.caption.Get, yui.Observe(a.caption)).Bold(), yui.ProgressBarWithLabel(a.amount, false), yui.Expanded(grid), a.detailLine()), left
+	caption := yui.Row().Children(yui.Expanded(yui.TextFunc(a.caption.Get, yui.Observe(a.caption)).Bold()),
+		yui.TextFunc(func() string { return fmt.Sprintf("%.0f%%", a.amount.Get()*100) }, yui.Observe(a.amount)).Bold())
+	return yui.Column().Gap(8).Children(
+		yui.Expanded(section("Files", yui.Expanded(grid))), a.detailLine(), caption, yui.ProgressBarWithLabel(a.amount, false)), left
 }
 
 func (a *wizard) openFolder() {
@@ -176,7 +179,7 @@ func (a *wizard) start() {
 				done := total - counts.NotStarted
 				fraction := float64(done) / float64(total)
 				a.amount.Set(fraction)
-				a.caption.Set(fmt.Sprintf("%d / %s · %.0f%%", done, fileCount(total), fraction*100))
+				a.caption.Set(fmt.Sprintf("%d / %s", done, fileCount(total)))
 				a.table.InvalidateData()
 			})
 		})

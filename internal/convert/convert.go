@@ -52,19 +52,7 @@ type ItemResult struct {
 	CleanupErr error
 }
 
-func convertJob(ctx context.Context, item PlanItem, cfg Options) ItemResult {
-	return writeJob(ctx, item, cfg, nil, nil, nil)
-}
-
-// SaveEdited writes an already reviewed image using the original decode metadata.
-func SaveEdited(ctx context.Context, item PlanItem, cfg Options, decoded *pcd.Result, edited image.Image, warnings []string) ItemResult {
-	if decoded == nil || !imageHasDepth(edited, cfg.Depth) || edited.Bounds().Empty() {
-		return ItemResult{Item: item, Status: Failed, Err: errors.New("invalid reviewed image or output depth")}
-	}
-	return writeJob(ctx, item, cfg, decoded, edited, warnings)
-}
-
-func writeJob(ctx context.Context, item PlanItem, cfg Options, decoded *pcd.Result, img image.Image, filterWarnings []string) (result ItemResult) {
+func convertJob(ctx context.Context, item PlanItem, cfg Options) (result ItemResult) {
 	result.Item = item
 	if err := ctx.Err(); err != nil {
 		result.Status, result.Err = Cancelled, err
@@ -88,23 +76,20 @@ func writeJob(ctx context.Context, item PlanItem, cfg Options, decoded *pcd.Resu
 		return result
 	}
 
-	edited := img != nil
-	if !edited {
-		decoded, err = Decode(ctx, item.Source, cfg)
-		if err != nil {
-			result.Status, result.Err = Failed, err
-			if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
-				result.Status = Cancelled
-			}
-			return result
+	decoded, err := Decode(ctx, item.Source, cfg)
+	if err != nil {
+		result.Status, result.Err = Failed, err
+		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+			result.Status = Cancelled
 		}
-		img = decoded.Image
+		return result
 	}
+	img := decoded.Image
 	bounds := img.Bounds()
 	result.Width, result.Height = bounds.Dx(), bounds.Dy()
 	result.Depth = cfg.Depth
 	result.Resolution = decoded.Resolution
-	result.Warnings = append(append([]string(nil), decoded.Warnings...), filterWarnings...)
+	result.Warnings = append([]string(nil), decoded.Warnings...)
 
 	if err := ctx.Err(); err != nil {
 		result.Status, result.Err = Cancelled, err
@@ -140,7 +125,7 @@ func writeJob(ctx context.Context, item PlanItem, cfg Options, decoded *pcd.Resu
 	}()
 	warnings := metadataWarnings(item.Source, decoded.Warnings)
 	if err := encodePNG(ctx, pngTemp, img, filepath.Base(item.Source), decoded.Metadata,
-		decoded.Resolution, int(cfg.Depth), warnings, cfg.Compression, edited); err != nil {
+		decoded.Resolution, int(cfg.Depth), warnings, cfg.Compression); err != nil {
 		if errors.Is(err, context.Canceled) {
 			result.Status, result.Err = Cancelled, err
 		} else {
@@ -232,30 +217,6 @@ func Decode(ctx context.Context, source string, cfg Options) (*pcd.Result, error
 		return nil, errors.New("decoder returned invalid image dimensions or unresolved resolution")
 	}
 	return decoded, nil
-}
-
-// OutputImage converts filtered pixels to the selected PNG depth for review and export.
-func OutputImage(ctx context.Context, src image.Image, depth pcd.BitDepth) (image.Image, error) {
-	if imageHasDepth(src, depth) {
-		return src, ctx.Err()
-	}
-	full, ok := src.(*image.NRGBA64)
-	if !ok || full == nil || depth != pcd.Depth8 {
-		return nil, errors.New("unsupported reviewed image or output depth")
-	}
-	b := src.Bounds()
-	dst := image.NewNRGBA(b)
-	for y := b.Min.Y; y < b.Max.Y; y++ {
-		if err := ctx.Err(); err != nil {
-			return nil, err
-		}
-		input := full.Pix[full.PixOffset(b.Min.X, y):]
-		row := dst.Pix[dst.PixOffset(b.Min.X, y):][:b.Dx()*4]
-		for i := range row {
-			row[i] = input[i*2]
-		}
-	}
-	return dst, ctx.Err()
 }
 
 func imageHasDepth(img image.Image, depth pcd.BitDepth) bool {

@@ -17,7 +17,7 @@ import (
 	"github.com/archeopternix/pcd_decode_go"
 	"github.com/archeopternix/pcdgopng/internal/convert"
 	"github.com/gogpu/gogpu"
-	"github.com/gogpu/ui/core/popover"
+	"github.com/gogpu/ui/geometry"
 	"github.com/gogpu/ui/widget"
 )
 
@@ -68,16 +68,35 @@ func (s settings) save(opts convert.Options) {
 	}
 }
 
-func help(c yui.Component, text string) yui.Component {
-	tip := yui.WrapNative(c, func(w widget.Widget) widget.Widget {
-		return popover.NewTooltip(popover.TriggerWidget(w), popover.TooltipText(text))
-	})
-	// The native tooltip draws its trigger at the parent origin.
-	return yui.Column().Children(tip)
-}
-
 func (a *wizard) configurePage() yui.Component {
 	s := a.settings
+	type target interface{ ScreenBounds() geometry.Rect }
+	hints := make(map[target]string)
+	help := func(c yui.Component, text string) yui.Component {
+		return yui.WrapNative(c, func(w widget.Widget) widget.Widget {
+			hints[w.(target)] = text
+			return w
+		})
+	}
+	a.window.events.hover = func(pt geometry.Point) {
+		message := ""
+		if !a.window.ui.Window().HasOverlays() {
+			for w, tip := range hints {
+				if w.ScreenBounds().Contains(pt) {
+					message = tip
+					break
+				}
+			}
+		}
+		a.helpText.Set(message)
+	}
+	choice := func(label string, items []string, value yui.Value[int], tip string) yui.Component {
+		return yui.Column().Gap(4).Children(help(yui.Text(label), tip), yui.DropdownWith(label, tip, items, value, nil))
+	}
+	checkOption := func(label string, checked yui.Value[bool], tip string) yui.Component {
+		return yui.Row().Gap(8).Align(yui.Center).Children(yui.Box(yui.BoxStyle{Width: 215}, yui.Checkbox(label, checked)),
+			help(yui.Box(yui.BoxStyle{PaddingX: 6, PaddingY: 4}, yui.Text("(?)").Muted()), tip))
+	}
 	a.checkDestination()
 	field := yui.TextField("Destination").HideLabel().Bind(a.destination).OnChange(func(path string) {
 		a.chosen = true
@@ -98,20 +117,12 @@ func (a *wizard) configurePage() yui.Component {
 		choice("Depth", []string{"16 bit", "8 bit"}, s.depth, "Bits per color channel in the PNG."),
 		choice("Workers", []string{"1", "2", "4", "8"}, s.workers, "Maximum number of files converted at once."),
 		choice("Compression", compressions(), s.compression, "Higher compression trades time for smaller files."))
-	return yui.ScrollContent(yui.Column().Gap(8).Children(yui.Text("Destination").Bold(), destination,
-		yui.TextFunc(s.hint.Get, yui.Observe(s.hint)).Muted().Size(12), grid,
-		checkOption("JSON metadata sidecar", s.metadata, "Write a JSON file beside each PNG."),
-		checkOption("Overwrite existing files", s.overwrite, "Replace existing outputs instead of skipping them."),
-		checkOption("Strict resolution", s.strict, "Fail the file if the requested resolution is not available."),
+	return yui.ScrollContent(yui.Column().Gap(20).Children(
+		section("Destination", destination, yui.TextFunc(s.hint.Get, yui.Observe(s.hint)).Muted().Size(12)),
+		section("Settings", grid, checkOption("JSON metadata sidecar", s.metadata, "Write a JSON file beside each PNG."),
+			checkOption("Overwrite existing files", s.overwrite, "Replace existing outputs instead of skipping them."),
+			checkOption("Strict resolution", s.strict, "Fail the file if the requested resolution is not available.")),
 		summary), false, nil)
-}
-
-func checkOption(label string, checked yui.Value[bool], tip string) yui.Component {
-	return yui.Row().Gap(8).Align(yui.Center).Children(yui.Checkbox(label, checked), help(yui.Text("(?)").Muted(), tip))
-}
-
-func choice(label string, items []string, value yui.Value[int], tip string) yui.Component {
-	return yui.Column().Gap(4).Children(help(yui.Text(label), tip), yui.DropdownWith(label, tip, items, value, nil))
 }
 
 func (a *wizard) choose(path string) {
