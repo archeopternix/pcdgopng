@@ -22,14 +22,19 @@ import (
 )
 
 type settings struct {
-	path                                    string
-	resolution, depth, workers, compression yui.Value[int]
-	metadata, overwrite, strict             yui.Value[bool]
-	hint                                    yui.Value[string]
+	path                string
+	resolution, workers yui.Value[int]
+	overwrite           yui.Value[bool]
+	hint                yui.Value[string]
 }
 
-func compressions() []string { return []string{"default", "none", "fast", "best"} }
-func workerCounts() []int    { return []int{1, 2, 4, 8} }
+type savedSettings struct {
+	Resolution pcd.Resolution
+	Workers    int
+	Overwrite  bool
+}
+
+func workerCounts() []int { return []int{1, 2, 4, 8} }
 
 func loadSettings(dir string) settings {
 	opts := convert.DefaultOptions()
@@ -37,29 +42,35 @@ func loadSettings(dir string) settings {
 	if dir != "" {
 		path = filepath.Join(dir, "settings.json")
 		data, err := os.ReadFile(path)
-		var saved convert.Options
-		if err == nil && json.Unmarshal(data, &saved) == nil && saved.Validate() == nil && slices.Contains(workerCounts(), saved.Workers) {
-			opts = saved
+		var saved savedSettings
+		if err == nil && json.Unmarshal(data, &saved) == nil && saved.Resolution <= pcd.SixtyFourBase && slices.Contains(workerCounts(), saved.Workers) {
+			opts.Resolution, opts.Workers, opts.Overwrite = saved.Resolution, saved.Workers, saved.Overwrite
 		}
 	}
-	return settings{path: path, resolution: yui.NewValue(int(opts.Resolution)), depth: yui.NewValue(slices.Index([]pcd.BitDepth{pcd.Depth16, pcd.Depth8}, opts.Depth)),
-		workers: yui.NewValue(slices.Index(workerCounts(), opts.Workers)), compression: yui.NewValue(slices.Index(compressions(), opts.Compression)),
-		metadata: yui.NewValue(opts.Metadata), overwrite: yui.NewValue(opts.Overwrite), strict: yui.NewValue(opts.Strict), hint: yui.NewValue("")}
+	return settings{
+		path:       path,
+		resolution: yui.NewValue(int(opts.Resolution)),
+		workers:    yui.NewValue(slices.Index(workerCounts(), opts.Workers)),
+		overwrite:  yui.NewValue(opts.Overwrite),
+		hint:       yui.NewValue(""),
+	}
 }
 
 func (a *wizard) options() convert.Options {
 	s := a.settings
-	return convert.Options{Destination: strings.TrimSpace(a.destination.Get()), Resolution: pcd.Resolution(s.resolution.Get()),
-		Depth: []pcd.BitDepth{pcd.Depth16, pcd.Depth8}[s.depth.Get()], Workers: workerCounts()[s.workers.Get()], Compression: compressions()[s.compression.Get()],
-		Metadata: s.metadata.Get(), Overwrite: s.overwrite.Get(), Strict: s.strict.Get()}
+	opts := convert.DefaultOptions()
+	opts.Destination = strings.TrimSpace(a.destination.Get())
+	opts.Resolution = pcd.Resolution(s.resolution.Get())
+	opts.Workers = workerCounts()[s.workers.Get()]
+	opts.Overwrite = s.overwrite.Get()
+	return opts
 }
 
 func (s settings) save(opts convert.Options) {
 	if s.path == "" {
 		return
 	}
-	opts.Destination = ""
-	data, err := json.Marshal(opts)
+	data, err := json.Marshal(savedSettings{Resolution: opts.Resolution, Workers: opts.Workers, Overwrite: opts.Overwrite})
 	if err == nil {
 		err = os.WriteFile(s.path, data, 0600)
 	}
@@ -110,18 +121,15 @@ func (a *wizard) configurePage() yui.Component {
 	resolutions := []string{"Maximum available", "Base/16", "Base/4", "Base (768 × 512)", "4Base", "16Base", "64Base"}
 	summary := yui.TextFunc(func() string {
 		opts := a.options()
-		return fmt.Sprintf("%s → %s · %d bit · %s · %d workers", fileCount(len(a.rows)), opts.Destination, opts.Depth, resolutions[opts.Resolution], opts.Workers)
-	}, yui.Observe(a.destination), yui.Observe(s.depth), yui.Observe(s.resolution), yui.Observe(s.workers)).MiddleEllipsis()
+		return fmt.Sprintf("%s → %s · %s · %d workers", fileCount(len(a.rows)), opts.Destination, resolutions[opts.Resolution], opts.Workers)
+	}, yui.Observe(a.destination), yui.Observe(s.resolution), yui.Observe(s.workers)).MiddleEllipsis()
 	grid := yui.Grid(2).Gap(8).Children(
 		choice("Resolution", resolutions, s.resolution, "Select the native Photo CD image level."),
-		choice("Depth", []string{"16 bit", "8 bit"}, s.depth, "Bits per color channel in the PNG."),
-		choice("Workers", []string{"1", "2", "4", "8"}, s.workers, "Maximum number of files converted at once."),
-		choice("Compression", compressions(), s.compression, "Higher compression trades time for smaller files."))
+		choice("Workers", []string{"1", "2", "4", "8"}, s.workers, "Maximum number of files converted at once."))
 	return yui.ScrollContent(yui.Column().Gap(20).Children(
 		section("Destination", destination, yui.TextFunc(s.hint.Get, yui.Observe(s.hint)).Muted().Size(12)),
-		section("Settings", grid, checkOption("JSON metadata sidecar", s.metadata, "Write a JSON file beside each PNG."),
-			checkOption("Overwrite existing files", s.overwrite, "Replace existing outputs instead of skipping them."),
-			checkOption("Strict resolution", s.strict, "Fail the file if the requested resolution is not available.")),
+		section("Settings", grid,
+			checkOption("Overwrite existing files", s.overwrite, "Replace existing outputs instead of skipping them.")),
 		summary), false, nil)
 }
 

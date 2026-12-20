@@ -87,9 +87,11 @@ in the status bar. Overall progress stays visible while you scroll the results.
    Click × or press Delete to remove a row from the list. Choose **Next**.
 2. **Configure** — The destination follows the first file's folder until you
    edit it, drop a folder onto the field or use **Choose…**. Select a writable
-   folder for read-only media. Set resolution, bit depth, workers, compression,
-   JSON metadata, overwrite and strict resolution. **Convert** processes
-   the entire list. The app remembers the seven options between sessions.
+   folder for read-only media. The app remembers resolution, worker count,
+   and overwrite preference between sessions. **Convert** processes the entire
+   list as 16-bit PNGs with default compression and no JSON sidecars. If the
+   requested resolution is unavailable, the decoder can use a lower level.
+   Use the CLI to change these defaults.
 3. **Progress** — Select a row for details. **Cancel** lets active files finish
    and leaves remaining files unstarted. **Exit** asks before stopping active
    work. After cancellation or errors, **Back** preserves the files and
